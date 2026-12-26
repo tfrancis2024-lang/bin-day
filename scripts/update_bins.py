@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+"""Look up bin days for each home and build the website.
+
+Homes come from the BIN_HOMES secret, one per line:
+
+    nickname | address
+    nickname | address | red=7
+    nickname | address | council=https://www.example.vic.gov.au
+
+Addresses are never printed or saved. No packages needed beyond Python itself.
+"""
+import datetime as dt
+import json
+import os
+import re
+import shutil
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from html.parser import HTMLParser
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA, APP, SITE = ROOT / "data", ROOT / "app", ROOT / "_site"
+MONASH = "https://www.monash.vic.gov.au"
+WEEKS_AHEAD = 8
+# Usual days between collections. Override per home, e.g. red=7 for shared bins.
+INTERVAL = {"green": 7, "yellow": 14, "red": 14, "purple": 28}
+ORDER = list(INTERVAL)
+WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+
+
+class LookupFailed(Exception):
+    """Message is safe to print: it must never contain an address."""
+
+
+def parse_homes(text):
+    homes = {}
+    for number, line in enumerate(text.splitlines(), 1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = [p.strip() for p in line.split("|")]
+        if len(parts) < 2 or not parts[1]:
+            raise SystemExit(f"BIN_HOMES line {number}: expected 'nickname | address'")
+        name = parts[0].lower()
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,40}", name):
+            raise SystemExit(f"BIN_HOMES line {number}: nickname can only use letters, numbers and dashes")
+        if name in homes:
+            raise SystemExit(f"BIN_HOMES line {number}: nickname is used twice")
+        home = {"address": parts[1], "council": MONASH, "interval": dict(INTERVAL)}
+        for option in filter(None, parts[2:]):
+            key, _, value = (x.strip() for x in option.partition("="))
+            if key == "council" and value.startswith("https://"):
+                home["council"] = value.rstrip("/")
+            elif key in INTERVAL and value.isdigit() and int(value) > 0:
+                home["interval"][key] = int(value)
+            else:
+                raise SystemExit(f"BIN_HOMES line {number}: option not understood")
+        homes[name] = home
+    if not homes:
+        raise SystemExit("The BIN_HOMES secret is missing or empty. See README, step 3.")
+    return homes
+
+
+def get_json(url, params, what):
+    request = urllib.request.Request(
+        url + "?" + urllib.parse.urlencode(params),
+        headers={"Accept": "application/json", "User-Agent": "family-bin-day/1.0 (one check a day)"},
+    )
+    reason = "unknown error"
+    for attempt in range(3):
+        if attempt:
+            time.sleep(5 * attempt)
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                body = response.read().decode("utf-8", "replace")
+            try:
+                return json.loads(body)
+            except ValueError:
+                raise LookupFailed(f"{what}: the council site did not return data (it may block automated checks)") from None
+        except urllib.error.HTTPError as error:
+            reason = f"council site answered HTTP {error.code}"
+            if error.code in (401, 403, 404):
+                break
+        except OSError as error:
+            reason = f"could not reach the council site ({type(error).__name__})"
+    raise LookupFailed(f"{what}: {reason}")
+
+
+def normal(address):
+    return re.sub(r"[^a-z0-9]", "", address.lower())
+
+
+def pick_address(items, address):
+    """Use an exact match, or the only result. Never guess between neighbours."""
+    items = [i for i in items if i.get("Id")]
+    exact = [i for i in items if normal(i.get("AddressSingleLine") or "") == normal(address)]
+    if exact:
+        return exact[0]["Id"]
+    if len(items) == 1:
+        return items[0]["Id"]
+    if not items:
+        raise LookupFailed("address search: no match. Copy the address exactly as the council site suggests it")
+    raise LookupFailed(f"address search: {len(items)} possible matches. Copy the full address from the council site")
+
+
+class ServiceParser(HTMLParser):
+    """Collects the h3 title, .next-service and .note text of each service."""
+
+    VOID = {"br", "img", "hr", "input", "meta", "link", "wbr"}
+
+    def __init__(self):
+        super().__init__()
+        self.services, self.stack = [], []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.VOID:
+            return
+        classes = (dict(attrs).get("class") or "").split()
+        field = None
+        if tag == "h3":
+            field = "type"
+            self.services.append({"type": "", "next": "", "note": ""})
+        elif "next-service" in classes:
+            field = "next"
+        elif "note" in classes:
+            field = "note"
+        self.stack.append((tag, field))
+
+    def handle_endtag(self, tag):
+        for index in range(len(self.stack) - 1, -1, -1):
+            if self.stack[index][0] == tag:
+                del self.stack[index:]
+                break
+
+    def handle_data(self, data):
+        field = next((f for _, f in reversed(self.stack) if f), None)
+        if field and self.services:
+            self.services[-1][field] += data + " "
+
+
+def bin_colour(service):
+    text = service.lower()
+    if "hard" in text or "bundled" in text:
+        return None
+    for colour, words in {
+        "purple": ["glass"],
+        "green": ["garden", "food", "organic", "green"],
+        "yellow": ["recycl"],
+        "red": ["landfill", "rubbish", "general", "garbage", "household waste"],
+    }.items():
+        if any(word in text for word in words):
+            return colour
+    return None
+
+
+def parse_date(text, today):
+    found = re.search(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b", text)
+    try:
+        if found:
+            day, month, year = map(int, found.groups())
+            return dt.date(year, month, day)
+        found = re.search(r"\b(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3})[a-z]*,?\s+(\d{4})\b", text)
+        if found and found[2].lower() in MONTHS:
+            return dt.date(int(found[3]), MONTHS.index(found[2].lower()) + 1, int(found[1]))
+    except ValueError:
+        return None
+    found = re.search(r"every\s+(" + "|".join(WEEKDAYS) + r")", text.lower())
+    if found:
+        return today + dt.timedelta((WEEKDAYS.index(found[1]) - today.weekday()) % 7)
+    return None
+
+
+def read_services(html, today):
+    """Return {colour: next collection date}."""
+    parser = ServiceParser()
+    parser.feed(html)
+    result = {}
+    for service in parser.services:
+        name = " ".join(service["type"].split())
+        colour = bin_colour(name)
+        date = parse_date(service["next"], today)
+        if colour is None or date is None:
+            print(f"  skipped: {name or 'untitled'} ({'no date' if colour else 'not a weekly bin'})")
+            continue
+        if not today <= date <= today + dt.timedelta(70):
+            print(f"  skipped: {name} (date out of range)")
+            continue
+        result[colour] = min(date, result.get(colour, date))
+    if not result:
+        raise LookupFailed("bin dates: none found. The council page layout may have changed")
+    return result
+
+
+def build_schedule(next_dates, interval, today):
+    """Council gives only the next date per bin; repeat it to cover the weeks ahead."""
+    days = {}
+    end = today + dt.timedelta(weeks=WEEKS_AHEAD)
+    for colour, date in next_dates.items():
+        while date <= end:
+            days.setdefault(date, set()).add(colour)
+            date += dt.timedelta(interval[colour])
+    return [{"date": d.isoformat(), "bins": sorted(days[d], key=ORDER.index)} for d in sorted(days)]
+
+
+def look_up(home, today):
+    found = get_json(home["council"] + "/api/v1/myarea/search", {"keywords": home["address"]}, "address search")
+    place = pick_address((found.get("Items") if isinstance(found, dict) else None) or [], home["address"])
+    reply = get_json(
+        home["council"] + "/ocapi/Public/myarea/wasteservices",
+        {"geolocationid": place, "ocsvclang": "en-AU"}, "bin dates",
+    )
+    if not isinstance(reply, dict) or not reply.get("success") or not reply.get("responseContent"):
+        raise LookupFailed("bin dates: the council has no dates for this address")
+    return build_schedule(read_services(reply["responseContent"], today), home["interval"], today)
+
+
+def build_site(names):
+    """Each home gets its own folder, so its Home Screen icon opens the right bins."""
+    shutil.rmtree(SITE, ignore_errors=True)
+    SITE.mkdir()
+    shutil.copy(APP / "landing.html", SITE / "index.html")
+    for name in names:
+        saved = DATA / f"{name}.json"
+        shutil.copytree(APP, SITE / name, ignore=shutil.ignore_patterns("landing.html"))
+        if saved.exists():
+            shutil.copy(saved, SITE / name / "bins.json")
+
+
+def main():
+    homes = parse_homes(os.environ.get("BIN_HOMES", ""))
+    today = dt.datetime.now(ZoneInfo("Australia/Melbourne")).date()
+    DATA.mkdir(exist_ok=True)
+    failed = False
+    for number, (name, home) in enumerate(homes.items(), 1):
+        print(f"Home {number} of {len(homes)}")
+        try:
+            collections = look_up(home, today)
+        except LookupFailed as error:
+            failed = True
+            print(f"  FAILED {error}")
+            continue
+        except Exception as error:  # keep details out of the public log
+            failed = True
+            print(f"  FAILED unexpected {type(error).__name__}")
+            continue
+        payload = {"checked": today.isoformat(), "council": home["council"], "collections": collections}
+        (DATA / f"{name}.json").write_text(json.dumps(payload, indent=1) + "\n")
+        print(f"  OK: {len(collections)} collection days saved")
+    for old in DATA.glob("*.json"):
+        if old.stem not in homes:
+            old.unlink()
+    build_site(homes)
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+            output.write(f"failed={'true' if failed else 'false'}\n")
+    elif failed:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

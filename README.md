@@ -1,2 +1,55 @@
-# bin-day
-Bin day checker for family 
+# Bin Day
+
+Shows each family home which bins to put out, and when. Free to run on GitHub.
+
+Every night GitHub looks up each home on the council website, saves the dates, and updates the web app. Each home has its own link.
+
+## Set up (once, about 15 minutes, easiest on a computer)
+
+1. **Create the repo.** On GitHub, create a new **public** repository called `bin-day`, then upload everything in this folder to it.
+   - The `.github` folder is hidden on a Mac. Press Cmd + Shift + . in Finder to see it.
+   - Check that `.github/workflows/bins.yml` is there after uploading. Nothing runs without it.
+2. **Turn on the website.** Go to Settings > Pages, and set Source to **GitHub Actions**.
+3. **Add the homes.** Go to Settings > Secrets and variables > Actions > New repository secret. Name it `BIN_HOMES`, with one home per line:
+
+   ```
+   koala | 4 Carson Street, Mulgrave 3170
+   wombat | 10 Example Road, Glen Waverley 3150
+   ```
+
+   - Copy each address exactly as the council's address search suggests it.
+   - Nicknames are **public**. Use made-up words, not surnames or street names.
+4. **Run it.** Go to Actions > Update bin days > Run workflow. A green tick means it worked.
+5. **Check the dates** for every home against the council website before sharing.
+6. **Send each home its link:** `https://tfrancis2024-lang.github.io/bin-day/koala/`
+
+On an iPhone, open the link in Safari. On Android, open it in Chrome. The page shows how to add it to the Home Screen.
+
+## Options for a home
+
+Add these to the end of a line, with another `|`:
+
+- `red=7` if the red bin is collected weekly, as some shared bins are.
+- `council=https://www.example.vic.gov.au` for another council. This only works if its website uses the same system as Monash (OpenCities).
+
+GitHub never shows a secret again once saved, so keep your own copy of the list. To change it, paste in the whole list again, then run the workflow.
+
+## Good to know
+
+- The council gives only the **next** date for each bin. Later dates are worked out from the usual weekly or fortnightly pattern and corrected each night, so a holiday change may not show until close to the day.
+- If a lookup fails, phones keep showing the saved dates, and GitHub marks the run as failed. After 5 days the app shows a warning.
+- Addresses are not saved in the repo or printed in the logs. The bin dates and nicknames are public.
+- GitHub can switch off nightly runs after 60 days without activity. The nightly save should prevent that. If the dates go stale, look in the Actions tab.
+- To preview another day, add `?today=2026-12-28` to a link.
+
+## If the first run fails
+
+Open the run and look at "Look up bin days":
+
+| Message | What to do |
+|---|---|
+| HTTP 403, or did not return data | The council site is refusing GitHub. Don't try to get around it; use the council's published calendar instead |
+| no match, or possible matches | Copy the address again from the council's search |
+| none found | The council page has changed, and the script needs updating |
+
+Tests: `python3 -m unittest discover tests`
