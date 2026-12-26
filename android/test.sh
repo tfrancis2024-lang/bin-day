@@ -13,8 +13,7 @@ emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftsh
 timeout 300 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done' || { echo "phone did not start"; tail -20 out/emulator.log; exit 1; }
 sleep 20
 PKG=io.github.tfrancis2024lang.binday
-shot() { sleep "${2:-2}"; adb exec-out screencap -p > "out/shots/$1.png"; echo "picture: $1"
-  if command -v convert > /dev/null; then echo "::group::image $1"; convert "out/shots/$1.png" -resize 420x -quality 72 jpg:- | base64 -w 200 | sed 's/^/IMG /'; echo "::endgroup::"; fi; }
+shot() { sleep "${2:-2}"; adb exec-out screencap -p > "out/shots/$1.png"; echo "picture: $1" }
 # Tap the first thing on screen whose text matches.
 tap() {
   for _ in 1 2 3 4 5 6; do
@@ -35,8 +34,14 @@ shot 1-setup 4
 adb shell am start -a android.intent.action.VIEW -d "binday://home/$home" > /dev/null
 shot 2-bins 15
 # The page inside the app must really show bins, not a blank screen.
-adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
-adb shell cat /sdcard/ui.xml | grep -qE "No bins tonight|Put these bins out|Bins collected today" || { echo "FAIL: the bin page is blank"; result=1; }
+seen=no
+for _ in 1 2 3 4 5; do
+  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+  adb shell cat /sdcard/ui.xml | grep -qE "No bins tonight|Put these bins out|Bins collected today" && { seen=yes; break; }
+  sleep 3
+done
+echo "bins shown in the app: $seen"
+[ $seen = yes ] || { echo "FAIL: the bin page is blank"; result=1; }
 tap "Add to my Home Screen" || result=1
 shot 2b-asking 4
 # Not "Add to Home screen": that is only the title of Android's question.

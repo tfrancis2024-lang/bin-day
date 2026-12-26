@@ -33,6 +33,14 @@ The widget keeps the last dates it loaded, so it still works offline. iOS decide
 
 To see a rough preview on a computer: `node tests/widget_preview.js > preview.html`
 
+## Android app and widget
+
+The Android app shows the same page and adds a Home Screen widget. It works on Android 8 or newer, and is tested on Android 10 at every build. Setup page: add `android.html` to a home's link.
+
+- **One-time setup:** add a secret called `ANDROID_KEY_PASSWORD`: a random password of at least 24 characters. Then go to Actions > Android app > Run workflow.
+- **Keep that password safe.** It locks the signing key, `android/release.p12`, which is public in this repo. Without the same key and password, phones can't update the app and must uninstall it first.
+- Google is bringing in developer checks for apps from outside the Play Store. A free limited distribution account in the Android Developer Console covers small groups.
+
 ## Options for a home
 
 Add these to the end of a line, with another `|`:
