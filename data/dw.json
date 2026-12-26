@@ -1,0 +1,62 @@
+{
+ "checked": "2026-12-26",
+ "council": "https://www.monash.vic.gov.au",
+ "collections": [
+  {
+   "date": "2026-12-30",
+   "bins": [
+    "green",
+    "yellow"
+   ]
+  },
+  {
+   "date": "2027-01-06",
+   "bins": [
+    "green",
+    "red"
+   ]
+  },
+  {
+   "date": "2027-01-13",
+   "bins": [
+    "green",
+    "yellow"
+   ]
+  },
+  {
+   "date": "2027-01-20",
+   "bins": [
+    "green",
+    "red"
+   ]
+  },
+  {
+   "date": "2027-01-27",
+   "bins": [
+    "green",
+    "yellow"
+   ]
+  },
+  {
+   "date": "2027-02-03",
+   "bins": [
+    "green",
+    "red"
+   ]
+  },
+  {
+   "date": "2027-02-10",
+   "bins": [
+    "green",
+    "yellow"
+   ]
+  },
+  {
+   "date": "2027-02-17",
+   "bins": [
+    "green",
+    "red"
+   ]
+  }
+ ]
+}
