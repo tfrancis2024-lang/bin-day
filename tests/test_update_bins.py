@@ -33,6 +33,10 @@ class Tests(unittest.TestCase):
         items = [{"Id": "a", "AddressSingleLine": "1/4 Test Street, Mulgrave 3170"},
                  {"Id": "b", "AddressSingleLine": "4 Test Street, Mulgrave 3170"}]
         self.assertEqual(ub.pick_address(items, "4 test street Mulgrave, 3170"), "b")
+        self.assertEqual(ub.pick_address(items, "4 Test St Mulgrave VIC 3170"), "b")
+        self.assertEqual(ub.pick_address(items, "4 Test Street, Mulgrave"), "b")
+        with self.assertRaises(ub.LookupFailed):
+            ub.pick_address(items, "14 Test Street, Mulgrave 3170")
         with self.assertRaises(ub.LookupFailed):
             ub.pick_address(items, "Test Street")
         with self.assertRaises(ub.LookupFailed):

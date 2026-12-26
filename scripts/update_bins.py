@@ -92,21 +92,39 @@ def get_json(url, params, what):
     raise LookupFailed(f"{what}: {reason}")
 
 
-def normal(address):
-    return re.sub(r"[^a-z0-9]", "", address.lower())
+SHORT = {"st": "street", "rd": "road", "ave": "avenue", "av": "avenue", "ct": "court", "crt": "court",
+         "cres": "crescent", "cr": "crescent", "dr": "drive", "drv": "drive", "pl": "place", "gr": "grove",
+         "gve": "grove", "pde": "parade", "cl": "close", "tce": "terrace", "blvd": "boulevard",
+         "hwy": "highway", "ln": "lane", "mt": "mount"}
+
+
+def words(address):
+    """Compare addresses word by word. The slash is kept, so 1/4 never matches 14."""
+    text = re.sub(r"\s*/\s*", "/", address.lower().replace("'", "").replace("\u2019", ""))
+    found = re.findall(r"[a-z0-9/-]+", text)
+    return [SHORT.get(w, w) for w in found if w not in ("vic", "victoria", "australia")]
 
 
 def pick_address(items, address):
-    """Use an exact match, or the only result. Never guess between neighbours."""
+    """Use a clear match, or the only result. Never guess between neighbours."""
     items = [i for i in items if i.get("Id")]
-    exact = [i for i in items if normal(i.get("AddressSingleLine") or "") == normal(address)]
+    wanted = words(address)
+    listed = [(i["Id"], words(i.get("AddressSingleLine") or "")) for i in items]
+    exact = [i for i, have in listed if have == wanted]
     if exact:
-        return exact[0]["Id"]
+        return exact[0]
+    # Same address with an ending missing, such as the postcode, if only one fits.
+    close = [i for i, have in listed
+             if min(len(have), len(wanted)) >= 3 and all(x == y for x, y in zip(have, wanted))]
+    if len(close) == 1:
+        return close[0]
     if len(items) == 1:
         return items[0]["Id"]
     if not items:
         raise LookupFailed("address search: no match. Copy the address exactly as the council site suggests it")
-    raise LookupFailed(f"address search: {len(items)} possible matches. Copy the full address from the council site")
+    same = sum(have[:1] == wanted[:1] for _, have in listed)
+    raise LookupFailed(f"address search: {len(items)} possible matches, {same} with the same house number. "
+                       "Copy the full address from the council site")
 
 
 class ServiceParser(HTMLParser):
