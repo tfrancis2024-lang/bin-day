@@ -35,8 +35,9 @@ shot 1-setup 4
 adb shell am start -a android.intent.action.VIEW -d "binday://home/$home" > /dev/null
 shot 2-bins 15
 tap "Add to my Home Screen" || result=1
-sleep 3
-tap "Add automatically|Add to home screen|Add" || result=1
+shot 2b-asking 4
+# Not "Add to Home screen": that is only the title of Android's question.
+tap "Add automatically|Add" || result=1
 sleep 6
 adb shell input keyevent HOME
 shot 3-widget 5

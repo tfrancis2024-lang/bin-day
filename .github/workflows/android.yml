@@ -54,6 +54,7 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules > /dev/null
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          command -v convert > /dev/null || (sudo apt-get update && sudo apt-get install -y imagemagick) > /dev/null 2>&1
           android/test.sh
 
       - uses: actions/upload-artifact@v7
