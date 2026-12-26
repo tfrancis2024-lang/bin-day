@@ -13,7 +13,7 @@ emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftsh
 timeout 300 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done' || { echo "phone did not start"; tail -20 out/emulator.log; exit 1; }
 sleep 20
 PKG=io.github.tfrancis2024lang.binday
-shot() { sleep "${2:-2}"; adb exec-out screencap -p > "out/shots/$1.png"; echo "picture: $1" }
+shot() { sleep "${2:-2}"; adb exec-out screencap -p > "out/shots/$1.png"; echo "picture: $1"; }
 # Tap the first thing on screen whose text matches.
 tap() {
   for _ in 1 2 3 4 5 6; do
