@@ -35,6 +35,8 @@ class Tests(unittest.TestCase):
         self.assertEqual(ub.pick_address(items, "4 test street Mulgrave, 3170"), "b")
         self.assertEqual(ub.pick_address(items, "4 Test St Mulgrave VIC 3170"), "b")
         self.assertEqual(ub.pick_address(items, "4 Test Street, Mulgrave"), "b")
+        for unit in ("Unit 1, 4 Test Street, Mulgrave 3170", "Unit 1/4 Test St Mulgrave", "1 / 4 Test Street Mulgrave"):
+            self.assertEqual(ub.pick_address(items, unit), "a", unit)
         with self.assertRaises(ub.LookupFailed):
             ub.pick_address(items, "14 Test Street, Mulgrave 3170")
         with self.assertRaises(ub.LookupFailed):

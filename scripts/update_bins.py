@@ -101,6 +101,7 @@ SHORT = {"st": "street", "rd": "road", "ave": "avenue", "av": "avenue", "ct": "c
 def words(address):
     """Compare addresses word by word. The slash is kept, so 1/4 never matches 14."""
     text = re.sub(r"\s*/\s*", "/", address.lower().replace("'", "").replace("\u2019", ""))
+    text = re.sub(r"^\s*(?:unit|flat|apartment|apt|u)\.?\s*(\w+)\s*[,/ ]\s*(\d)", r"\1/\2", text)
     found = re.findall(r"[a-z0-9/-]+", text)
     return [SHORT.get(w, w) for w in found if w not in ("vic", "victoria", "australia")]
 
@@ -116,15 +117,47 @@ def pick_address(items, address):
     # Same address with an ending missing, such as the postcode, if only one fits.
     close = [i for i, have in listed
              if min(len(have), len(wanted)) >= 3 and all(x == y for x, y in zip(have, wanted))]
-    if len(close) == 1:
+    if len(set(close)) == 1:
         return close[0]
     if len(items) == 1:
         return items[0]["Id"]
     if not items:
         raise LookupFailed("address search: no match. Copy the address exactly as the council site suggests it")
-    same = sum(have[:1] == wanted[:1] for _, have in listed)
-    raise LookupFailed(f"address search: {len(items)} possible matches, {same} with the same house number. "
-                       "Copy the full address from the council site")
+    raise LookupFailed(f"address search: {len(items)} possible matches, none clear. " + describe(wanted, listed))
+
+
+def describe(wanted, listed):
+    """Say which part does not fit, using counts only: the log is public."""
+    street = [w for w in wanted if w.isalpha()][:1]
+    code = [w for w in wanted if re.fullmatch(r"\d{4}", w)][-1:]
+    number = re.split(r"[/-]", wanted[0])[-1] if wanted else ""
+    count = lambda test: sum(bool(test(have)) for _, have in listed)
+    return (f"Address starts with a number: {'yes' if wanted and wanted[0][0].isdigit() else 'no'}. "
+            f"Unit number given: {'yes' if wanted and '/' in wanted[0] else 'no'}. "
+            f"Results on the same street: {count(lambda h: street and street[0] in h)}. "
+            f"Same postcode: {count(lambda h: code and code[0] in h)}. "
+            f"Same street number: {count(lambda h: h and number in re.split('[/-]', h[0]))}. "
+            f"With a unit number: {count(lambda h: h and '/' in h[0])}.")
+
+
+def find_place(home):
+    """Try the address as written, then shorter forms, asking for a longer list."""
+    wanted = words(home["address"])
+    tries = [home["address"], " ".join(wanted), " ".join(wanted[:3])]
+    problem = None
+    for query in dict.fromkeys(tries):
+        found = get_json(home["council"] + "/api/v1/myarea/search",
+                         {"keywords": query, "maxresults": 50}, "address search")
+        items = (found.get("Items") if isinstance(found, dict) else None) or []
+        # A shortened search must match the full address, not just be the only result.
+        if query != home["address"] and len(items) == 1:
+            items = items * 2
+        try:
+            return pick_address(items, home["address"])
+        except LookupFailed as error:
+            if problem is None or items:
+                problem = error
+    raise problem
 
 
 class ServiceParser(HTMLParser):
@@ -227,8 +260,7 @@ def build_schedule(next_dates, interval, today):
 
 
 def look_up(home, today):
-    found = get_json(home["council"] + "/api/v1/myarea/search", {"keywords": home["address"]}, "address search")
-    place = pick_address((found.get("Items") if isinstance(found, dict) else None) or [], home["address"])
+    place = find_place(home)
     reply = get_json(
         home["council"] + "/ocapi/Public/myarea/wasteservices",
         {"geolocationid": place, "ocsvclang": "en-AU"}, "bin dates",
