@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Installs the app on a virtual Android 10 phone, sets it up, adds the widget and takes pictures.
+set -uo pipefail
+cd "$(dirname "$0")"
+PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+SDK=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | tail -1)
+IMAGE="system-images;android-${API:-29};google_apis;x86_64"
+mkdir -p out/shots
+yes | "$SDK" --install "$IMAGE" emulator platform-tools > out/sdk.log 2>&1 || { tail -5 out/sdk.log; exit 1; }
+echo no | "$(dirname "$SDK")/avdmanager" create avd -f -n phone -k "$IMAGE" -d pixel > /dev/null
+emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > out/emulator.log 2>&1 &
+timeout 300 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done' || { echo "phone did not start"; tail -20 out/emulator.log; exit 1; }
+sleep 20
+PKG=io.github.tfrancis2024lang.binday
+shot() { sleep "${2:-2}"; adb exec-out screencap -p > "out/shots/$1.png"; echo "picture: $1"; }
+# Tap the first thing on screen whose text matches.
+tap() {
+  for _ in 1 2 3 4 5 6; do
+    adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+    spot=$(adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -iE "(text|content-desc)=\"$1\"" | head -1 | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/')
+    if [ -n "$spot" ]; then set -- $spot; adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); return 0; fi
+    sleep 3
+  done
+  echo "FAIL: could not find '$1'"; return 1
+}
+home=$(basename "$(ls ../data/*.json | head -1)" .json)
+result=0
+adb shell getprop ro.build.version.release
+adb install out/bin-day.apk || exit 1
+adb logcat -c
+adb shell am start -W -n $PKG/.MainActivity > /dev/null
+shot 1-setup 4
+adb shell am start -a android.intent.action.VIEW -d "binday://home/$home" > /dev/null
+shot 2-bins 15
+tap "Add to my Home Screen" || result=1
+sleep 3
+tap "Add automatically|Add to home screen|Add" || result=1
+sleep 6
+adb shell input keyevent HOME
+shot 3-widget 5
+adb shell dumpsys appwidget | grep -A3 "Widgets:" | head -5
+adb shell dumpsys appwidget | grep -q "$PKG" || result=1
+adb shell dumpsys jobscheduler | grep -c "$PKG/.RefreshJob"
+# Offline and restarted: the widget must still work from saved dates.
+adb shell svc wifi disable; adb shell svc data disable
+adb shell am broadcast -a android.intent.action.TIME_SET -p $PKG > /dev/null 2>&1
+shot 4-offline 5
+if adb logcat -d -b crash | grep -q "$PKG"; then echo "FAIL: the app crashed"; adb logcat -d -b crash | tail -40; result=1; fi
+adb emu kill > /dev/null 2>&1
+[ $result = 0 ] && echo "ALL GOOD"
+exit $result

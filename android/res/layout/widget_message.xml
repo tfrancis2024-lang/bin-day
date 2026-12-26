@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Text is sized in dp so very large system fonts cannot cut it off. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/day" android:clipToOutline="true" android:gravity="center_vertical" android:orientation="vertical" android:padding="14dp">
+<TextView android:id="@+id/title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:includeFontPadding="false" android:textSize="20dp" android:textStyle="bold" />
+<TextView android:id="@+id/foot" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:maxLines="3" android:textSize="15dp" />
+</LinearLayout>

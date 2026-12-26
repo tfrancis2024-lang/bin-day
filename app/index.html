@@ -146,7 +146,7 @@ ol b{display:block}
     render();
   }
 
-  const installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+  const installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone || /BinDayApp/.test(navigator.userAgent);
   const isApple = /iPhone|iPad|iPod/.test(navigator.userAgent);
   const isAndroid = /Android/.test(navigator.userAgent);
   let prompt = null;
