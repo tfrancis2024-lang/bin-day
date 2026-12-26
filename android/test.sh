@@ -6,7 +6,7 @@ PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 SDK=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | tail -1)
 IMAGE="system-images;android-${API:-29};google_apis;x86_64"
 mkdir -p out/shots
-yes | "$SDK" --install "$IMAGE" emulator platform-tools > out/sdk.log 2>&1 || { tail -5 out/sdk.log; exit 1; }
+"$SDK" --install "$IMAGE" emulator platform-tools > out/sdk.log 2>&1 < <(yes) || { tail -c 300 out/sdk.log; exit 1; }
 echo no | "$(dirname "$SDK")/avdmanager" create avd -f -n phone -k "$IMAGE" -d pixel > /dev/null
 emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > out/emulator.log 2>&1 &
 timeout 300 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done' || { echo "phone did not start"; tail -20 out/emulator.log; exit 1; }
