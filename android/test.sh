@@ -13,16 +13,17 @@ emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftsh
 timeout 300 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done' || { echo "phone did not start"; tail -20 out/emulator.log; exit 1; }
 sleep 20
 PKG=io.github.tfrancis2024lang.binday
-shot() { sleep "${2:-2}"; adb exec-out screencap -p > "out/shots/$1.png"; echo "picture: $1"; }
+shot() { sleep "${2:-2}"; adb exec-out screencap -p > "out/shots/$1.png"; echo "picture: $1"
+  if command -v convert > /dev/null; then echo "::group::image $1"; convert "out/shots/$1.png" -resize 420x -quality 72 jpg:- | base64 -w 200 | sed 's/^/IMG /'; echo "::endgroup::"; fi; }
 # Tap the first thing on screen whose text matches.
 tap() {
   for _ in 1 2 3 4 5 6; do
     adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
-    spot=$(adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -iE "(text|content-desc)=\"$1\"" | head -1 | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/')
+    spot=$(adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -iE "(text|content-desc)=\"($1)\"" | head -1 | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/')
     if [ -n "$spot" ]; then set -- $spot; adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); return 0; fi
     sleep 3
   done
-  echo "FAIL: could not find '$1'"; return 1
+  echo "FAIL: could not find '$1'. On screen:"; adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -oE 'text="[^"]+"' | head -20; return 1
 }
 home=$(basename "$(ls ../data/*.json | head -1)" .json)
 result=0
@@ -39,10 +40,13 @@ tap "Add automatically|Add to home screen|Add" || result=1
 sleep 6
 adb shell input keyevent HOME
 shot 3-widget 5
-adb shell dumpsys appwidget | grep -A3 "Widgets:" | head -5
-adb shell dumpsys appwidget | grep -q "$PKG" || result=1
-adb shell dumpsys jobscheduler | grep -c "$PKG/.RefreshJob"
-# Offline and restarted: the widget must still work from saved dates.
+# The app must list as a placed widget (not just an available one), with its refresh job set.
+placed=$(adb shell dumpsys appwidget | sed -n '/^Widgets:/,/^Hosts:/p' | grep -c "$PKG")
+jobs=$(adb shell dumpsys jobscheduler | grep -c "$PKG/.RefreshJob")
+echo "widgets placed: $placed, refresh job lines: $jobs"
+[ "$placed" -gt 0 ] || { echo "FAIL: no widget on the Home Screen"; result=1; }
+[ "$jobs" -gt 0 ] || { echo "FAIL: no refresh job"; result=1; }
+# Offline: the widget must still work from saved dates.
 adb shell svc wifi disable; adb shell svc data disable
 adb shell am broadcast -a android.intent.action.TIME_SET -p $PKG > /dev/null 2>&1
 shot 4-offline 5
