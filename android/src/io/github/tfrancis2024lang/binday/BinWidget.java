@@ -74,6 +74,8 @@ public class BinWidget extends AppWidgetProvider {
     }
 
     static RemoteViews draw(Context c, Plan plan, boolean wide) {
+        // Three bins and the date do not fit side by side.
+        if (plan != null && plan.bins.size() > 2) wide = false;
         RemoteViews views = new RemoteViews(c.getPackageName(),
                 plan == null ? R.layout.widget_message : wide ? R.layout.widget_wide : R.layout.widget_small);
         boolean night = plan != null && plan.night;
@@ -88,7 +90,7 @@ public class BinWidget extends AppWidgetProvider {
             return views;
         }
         text(views, R.id.label, plan.label, soft);
-        text(views, R.id.foot, plan.foot, soft);
+        text(views, R.id.foot, wide ? plan.foot.replaceFirst("^(Collected|Next out|Old dates,) ", "$1\n") : plan.foot, soft);
         if (!wide) text(views, R.id.names, plan.names(), ink);
         for (int i = 0; i < PICTURES.length; i++) {
             boolean used = i < plan.bins.size();

@@ -34,6 +34,9 @@ adb shell am start -W -n $PKG/.MainActivity > /dev/null
 shot 1-setup 4
 adb shell am start -a android.intent.action.VIEW -d "binday://home/$home" > /dev/null
 shot 2-bins 15
+# The page inside the app must really show bins, not a blank screen.
+adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+adb shell cat /sdcard/ui.xml | grep -qE "No bins tonight|Put these bins out|Bins collected today" || { echo "FAIL: the bin page is blank"; result=1; }
 tap "Add to my Home Screen" || result=1
 shot 2b-asking 4
 # Not "Add to Home screen": that is only the title of Android's question.
@@ -51,6 +54,20 @@ echo "widgets placed: $placed, refresh job lines: $jobs"
 adb shell svc wifi disable; adb shell svc data disable
 adb shell am broadcast -a android.intent.action.TIME_SET -p $PKG > /dev/null 2>&1
 shot 4-offline 5
+adb shell svc wifi enable; adb shell svc data enable
+# Shrink the widget to the small size: hold it, then drag its right-hand handle.
+adb shell input swipe 440 330 440 330 1200; sleep 2
+adb shell input swipe 822 330 500 330 1200; sleep 1
+adb shell input tap 540 1250
+shot 5-small 4
+# Pretend it is the night before collection.
+night=$(python3 -c "import json,datetime as d;c=json.load(open('../data/$home.json'))['collections'][0]['date'];print((d.date.fromisoformat(c)-d.timedelta(1)).strftime('%m%d0800%Y'))")
+adb root > /dev/null; sleep 4; adb wait-for-device
+adb shell settings put global auto_time 0; adb shell date -u "$night" > /dev/null
+adb shell am broadcast -a android.intent.action.TIME_SET -p $PKG > /dev/null
+shot 6-night 5
+adb shell am start -W -n $PKG/.MainActivity > /dev/null
+shot 7-app-night 6
 if adb logcat -d -b crash | grep -q "$PKG"; then echo "FAIL: the app crashed"; adb logcat -d -b crash | tail -40; result=1; fi
 adb emu kill > /dev/null 2>&1
 [ $result = 0 ] && echo "ALL GOOD"
