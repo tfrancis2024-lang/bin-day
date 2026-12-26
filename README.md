@@ -25,6 +25,14 @@ Every night GitHub looks up each home on the council website, saves the dates, a
 
 On an iPhone, open the link in Safari. On Android, open it in Chrome. The page shows how to add it to the Home Screen.
 
+## iPhone widget
+
+Each home has a setup page: add `widget.html` to its link, such as `https://tfrancis2024-lang.github.io/bin-day/koala/widget.html`. It uses the free Scriptable app and takes about 5 minutes per phone.
+
+The widget keeps the last dates it loaded, so it still works offline. iOS decides when widgets refresh. If `app/widget.js` changes, phones need the new copy pasted in.
+
+To see a rough preview on a computer: `node tests/widget_preview.js > preview.html`
+
 ## Options for a home
 
 Add these to the end of a line, with another `|`:

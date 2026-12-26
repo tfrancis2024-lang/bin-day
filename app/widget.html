@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Bin Day widget</title>
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#14233f;font-family:"Atkinson Hyperlegible",Verdana,sans-serif;font-size:20px;line-height:28px;-webkit-text-size-adjust:100%}
+main{max-width:560px;margin:auto;padding:calc(36px + env(safe-area-inset-top)) 28px calc(40px + env(safe-area-inset-bottom))}
+h1{margin:0;font-size:clamp(30px,9.7vw,40px);line-height:1.12;letter-spacing:-.5px}
+h2{font-size:23px;line-height:30px;margin:0 0 6px}
+p{margin:0 0 12px}section{border-top:2px solid #d9e0ea;padding:22px 0 12px;margin-top:12px}
+ol{margin:0;padding-left:28px}li{margin-bottom:8px}
+.big{display:flex;align-items:center;justify-content:center;width:100%;min-height:60px;border:0;border-radius:14px;background:#14407a;color:#fff;font:inherit;font-size:21px;font-weight:700;text-decoration:none;margin-bottom:12px}
+.big.done{background:#1e6b2a}.big:disabled{background:#5b6b85}
+textarea{width:100%;height:160px;font:14px/18px monospace}
+.mute{color:#3b4d6b}[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Bin Day widget for iPhone</h1>
+<p class="mute" style="margin-top:12px">Shows your bins on the Home Screen without opening anything. Takes about 5 minutes, once.</p>
+<section><h2>1. Get Scriptable</h2><p>It’s a free app that runs the widget.</p><a class="big" href="https://apps.apple.com/au/app/id1405459188">Open the App Store</a></section>
+<section><h2>2. Copy the widget</h2><p>Then come straight to step 3.</p><button class="big" id="copy" disabled>Loading…</button>
+<div id="manual" hidden><p>Press and hold the text below, tap Select All, then Copy.</p><textarea id="code" readonly aria-label="Widget script"></textarea></div></section>
+<section><h2>3. Paste it into Scriptable</h2><ol><li>Open Scriptable and tap <b>+</b> at the top right.</li><li>Press and hold the empty page, then tap <b>Paste</b>.</li><li>Tap the name at the top and call it <b>Bin Day</b>.</li><li>Tap the <b>play</b> button. You should see your bins.</li><li>Close the preview and tap <b>Done</b>.</li></ol></section>
+<section><h2>4. Put it on the Home Screen</h2><ol><li>Press and hold an empty spot until the icons wiggle.</li><li>Tap <b>Edit</b>, then <b>Add Widget</b>.</li><li>Find <b>Scriptable</b>. Choose the small or the wide size, then tap <b>Add Widget</b>.</li><li>Press and hold the new widget and tap <b>Edit Widget</b>.</li><li>Tap <b>Script</b> and choose <b>Bin Day</b>.</li></ol></section>
+</main>
+<script>
+(async () => {
+  const button = document.getElementById("copy"), box = document.getElementById("code"), manual = document.getElementById("manual");
+  try {
+    const r = await fetch("widget.js", { cache: "no-cache" });
+    if (!r.ok) throw 0;
+    box.value = (await r.text()).replace("__HOME__", new URL("./", location.href).href);
+  } catch { button.textContent = "Can’t load. Refresh the page."; return; }
+  button.disabled = false; button.textContent = "Copy the widget";
+  button.onclick = async () => {
+    try { await navigator.clipboard.writeText(box.value); button.textContent = "Copied"; button.classList.add("done"); }
+    catch { manual.hidden = false; box.select(); }
+  };
+})();
+</script>
+</body>
+</html>
