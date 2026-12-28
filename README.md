@@ -50,13 +50,15 @@ Add these to the end of a line, with another `|`:
 - `council=https://www.example.vic.gov.au` for another council. This only works if its website uses the same system as Monash (OpenCities).
 - `hard=2027-03-10` to show a hard rubbish collection you have booked.
 
-**Boroondara** works differently, and needs no address. Find the next date for the household waste (red or dark green lid) bin on the [council site](https://www.boroondara.vic.gov.au/services/waste-and-recycling/bins/find-your-bin-day), then add:
+- `council=boroondara` for a home in Boroondara:
 
-```
-wattle | boroondara | red=2027-01-06
-```
+  ```
+  wattle | 12 Example Street, Glen Iris 3146 | council=boroondara
+  ```
 
-Its dates are worked out from the council's published pattern, with Christmas Day, New Year's Day and Good Friday moved to Saturday. Check them if the council changes its days.
+  Boroondara publishes a map of bin zones rather than dates. The address is looked up on Vicmap, the Victorian Government's public address map (hosted by Esri), then matched to its zone, and the dates are worked out the same way as on the council's own page. Christmas Day, New Year's Day and Good Friday move to Saturday.
+
+  To avoid giving an address, use the next date for the household waste (red or dark green lid) bin instead: `wattle | boroondara | red=2027-01-06`
 
 To change a home, edit only its own secret, then run the workflow.
 
@@ -74,7 +76,7 @@ Open the run and look at "Look up bin days":
 
 | Message | What to do |
 |---|---|
-| HTTP 403, or did not return data | The council site is refusing GitHub. Don't try to get around it; use the council's published calendar instead |
+| HTTP 403, or did not return data | The site is refusing GitHub. Don't try to get around it; use the council's published calendar instead |
 | no match, or possible matches | Copy the address again from the council's search |
 | none found | The council page has changed, and the script needs updating |
 

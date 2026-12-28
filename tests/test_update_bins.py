@@ -1,6 +1,7 @@
 """Run with: python3 -m unittest discover tests"""
 import datetime as dt
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -84,6 +85,39 @@ class Tests(unittest.TestCase):
         self.assertEqual(ub.boroondara_day(dt.date(2027, 3, 26)), dt.date(2027, 3, 27))
         # On a moved day itself, the bins still show.
         self.assertEqual(ub.boroondara_schedule(dt.date(2027, 1, 1), ub.COUNCILS["boroondara"]["interval"], dt.date(2027, 1, 2))[0]["date"], "2027-01-02")
+
+    def test_boroondara_zones(self):
+        script = ('const polygonData={type:"FeatureCollection",features:['
+                  '{type:"Feature",geometry:{type:"Polygon",coordinates:[[[0,0],[2,0],[2,2],[0,2],[0,0]]]},properties:{objectid:"1",day:"Wednesday",week:"A"}},'
+                  '{type:"Feature",geometry:{type:"Polygon",coordinates:[[[2,0],[4,0],[4,2],[2,2],[2,0]]]},properties:{objectid:"2",day:"Friday",week:"B"}}]},other=1;')
+        self.assertEqual([z[:2] for z in ub.read_zones(script)], [(2, "A"), (4, "B")])
+        with self.assertRaises(ub.LookupFailed):
+            ub.read_zones("something else")
+        text, points, zones = ub.get_text, ub.find_points, ub.ZONES
+        def down(*a, **k):
+            raise ub.LookupFailed("zone map: could not reach the site")
+        try:
+            ub.ZONES = Path(tempfile.mkdtemp()) / "maps" / "zones.json"
+            ub.get_text = down
+            with self.assertRaises(ub.LookupFailed):  # no map and no saved copy
+                ub.current_zones(TODAY)
+            ub.get_text = lambda *a, **k: script
+            fresh = ub.current_zones(TODAY)
+            ub.get_text = down  # from here on, only the saved copy is available
+            self.assertEqual(ub.current_zones(TODAY), fresh)
+            ub.find_points = lambda a: [(1, 1), (1.5, 1)]
+            self.assertEqual(ub.boroondara_zone("x", TODAY), dt.date(2023, 4, 5))
+            ub.find_points = lambda a: [(3, 1)]
+            self.assertEqual(ub.boroondara_zone("x", TODAY), dt.date(2023, 4, 14))
+            for bad in ([(1, 1), (3, 1)], [(9, 9)], [(1, 1), (9, 9)]):
+                ub.find_points = lambda a: bad
+                with self.assertRaises(ub.LookupFailed):
+                    ub.boroondara_zone("x", TODAY)
+        finally:
+            ub.get_text, ub.find_points, ub.ZONES = text, points, zones
+        home = ub.parse_homes("g1 | 12 Test St, Glen Iris 3146 | council=boroondara")["g1"]
+        self.assertIs(home["info"], ub.COUNCILS["boroondara"])
+        self.assertIsNone(home["red"])
 
     def test_empty_page_is_an_error(self):
         with self.assertRaises(ub.LookupFailed):

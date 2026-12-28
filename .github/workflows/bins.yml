@@ -50,6 +50,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A data
+          if [ -d maps ]; then git add maps; fi
           git diff --cached --quiet || (git commit -m "Update bin days" && git push)
 
       - uses: actions/upload-pages-artifact@v5
