@@ -91,7 +91,12 @@ public class BinWidget extends AppWidgetProvider {
         }
         text(views, R.id.label, plan.label, soft);
         text(views, R.id.foot, wide ? plan.foot.replaceFirst("^(Collected|Next out|Old dates,) ", "$1\n") : plan.foot, soft);
-        if (!wide) text(views, R.id.names, plan.names(), ink);
+        text(views, R.id.hard, plan.hard, ink);
+        views.setViewVisibility(R.id.hard, plan.hard.isEmpty() ? View.GONE : View.VISIBLE);
+        if (!wide) {
+            text(views, R.id.names, plan.names(), ink);
+            views.setTextViewTextSize(R.id.names, android.util.TypedValue.COMPLEX_UNIT_DIP, plan.bins.size() > 2 ? 12 : 15);
+        }
         for (int i = 0; i < PICTURES.length; i++) {
             boolean used = i < plan.bins.size();
             views.setViewVisibility(wide ? COLUMNS[i] : PICTURES[i], used ? View.VISIBLE : View.GONE);
@@ -101,7 +106,7 @@ public class BinWidget extends AppWidgetProvider {
             if (wide) text(views, NAMES[i], bin.title, ink);
         }
         views.setContentDescription(android.R.id.background,
-                plan.label + " " + plan.title + ". " + plan.names() + ". " + plan.foot);
+                plan.label + " " + plan.title + ". " + plan.names() + ". " + plan.foot + ". " + plan.hard);
         return views;
     }
 

@@ -82,16 +82,18 @@ function plan(data, now) {
     .map((c) => ({ date: c.date, bins: c.bins.filter((b) => BINS[b]) }))
     .filter((c) => c.bins.length && c.date >= now);
   if (!days.length) return null;
+  const h = data.hard && data.hard.date;
+  const hard = h && h >= now ? "Hard rubbish " + say(h, true, true).slice(4) : "";
   const next = days[0];
   const night = next.date === addDays(now, 1);
   const old = (Date.parse(now) - Date.parse(data.checked)) / DAY > 4;
   if (next.date === now) {
     const after = days[1];
-    return { night: false, bins: next.bins, label: "Today", small: "Collected", big: ["Collected"],
+    return { hard, night: false, bins: next.bins, label: "Today", small: "Collected", big: ["Collected"],
       foot: old ? ["Old dates,", "please check"] : after ? ["Next out", say(addDays(after.date, -1), true, true)] : ["Bring bins in", ""] };
   }
   const out = addDays(next.date, -1);
-  return { night, bins: next.bins, label: "Put out",
+  return { hard, night, bins: next.bins, label: "Put out",
     small: night ? "Tonight" : say(out, true, true),
     big: night ? ["Tonight"] : say(out, false, true).replace(" ", "|").split("|"),
     foot: old ? ["Old dates,", "please check"] : ["Collected", say(next.date, true, true)] };
@@ -133,14 +135,16 @@ function build(data, now, family) {
     text(w, p.small, 22, true, ink);
     w.addSpacer();
     const row = w.addStack();
+    const size = p.hard ? 26 : 36; // Make room for the hard rubbish line.
     p.bins.forEach((b, i) => {
       if (i) row.addSpacer(10);
-      const image = row.addImage(drawBin(lid(b), night, 36));
-      image.imageSize = new Size(36, 45);
+      const image = row.addImage(drawBin(lid(b), night, size));
+      image.imageSize = new Size(size, Math.round(size * 1.25));
     });
     w.addSpacer();
     text(w, p.bins.map((b) => BINS[b].name).join(" + "), p.bins.length > 2 ? 12 : 16, true, ink);
     text(w, p.foot.join(" ").trim(), 13, false, soft);
+    if (p.hard) text(w, p.hard, 13, true, ink);
     return w;
   }
 
@@ -152,7 +156,10 @@ function build(data, now, family) {
   text(left, p.label, 17, false, soft);
   p.big.forEach((line) => text(left, line, 28, true, ink));
   left.addSpacer(8);
-  p.foot.filter(Boolean).forEach((line) => text(left, line, 15, false, soft));
+  if (p.hard) {
+    text(left, p.foot.join(" ").trim(), 14, false, soft);
+    text(left, p.hard, 14, true, ink);
+  } else p.foot.filter(Boolean).forEach((line) => text(left, line, 15, false, soft));
   row.addSpacer();
   const wide = p.bins.length > 2 ? 48 : 64;
   p.bins.forEach((b, i) => {

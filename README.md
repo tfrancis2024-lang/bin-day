@@ -46,7 +46,17 @@ The Android app shows the same page and adds a Home Screen widget. It works on A
 Add these to the end of a line, with another `|`:
 
 - `red=7` if the red bin is collected weekly, as some shared bins are.
+- `council=stonnington` for a home in Stonnington.
 - `council=https://www.example.vic.gov.au` for another council. This only works if its website uses the same system as Monash (OpenCities).
+- `hard=2027-03-10` to show a hard rubbish collection you have booked.
+
+**Boroondara** works differently, and needs no address. Find the next date for the household waste (red or dark green lid) bin on the [council site](https://www.boroondara.vic.gov.au/services/waste-and-recycling/bins/find-your-bin-day), then add:
+
+```
+wattle | boroondara | red=2027-01-06
+```
+
+Its dates are worked out from the council's published pattern, with Christmas Day, New Year's Day and Good Friday moved to Saturday. Check them if the council changes its days.
 
 GitHub never shows a secret again once saved, so keep your own copy of the list. To change it, paste in the whole list again, then run the workflow.
 

@@ -31,6 +31,7 @@ h1{margin:6px 0 0;font-size:42px;font-size:clamp(34px,11.3vw,48px);line-height:1
 .next{display:flex;align-items:center;justify-content:space-between;border:solid #d9e0ea;border-width:2px 0;padding:14px 0;font-size:22px;line-height:30px}
 .next small{display:block;font-size:17px;line-height:23px;color:#3b4d6b}
 .dots{display:flex;flex:none}.dots i{margin-left:8px;width:30px;height:30px;border-radius:50%}
+.low>.hard{margin-top:0!important;border-top:0}.hard{font-size:19px;line-height:26px}.hard strong{font-size:22px}
 .foot{font-size:16px;line-height:24px;text-align:center;color:#3b4d6b}
 a{color:#14407a}.foot a{white-space:nowrap}
 .warn{background:#fff1c2;color:#14233f;border-radius:12px;padding:14px 16px;font-size:18px;line-height:25px}
@@ -68,6 +69,7 @@ ol b{display:block}
   <div class="acts">
     <button class="big" id="install" hidden>Install Bin Day</button>
     <button class="big" id="show">Show my bins</button>
+    <a class="link" id="more" href="widget.html" style="display:inline-flex;align-items:center"></a>
     <button class="link" id="swap"></button>
   </div>
 </main>
@@ -116,13 +118,23 @@ ol b{display:block}
 
   let data = null;
 
+  // Hard rubbish: its date if there is one, otherwise how it works for this council.
+  function hardRow(now) {
+    const hard = data.hard;
+    if (!hard || (!hard.date && !hard.note)) return "";
+    const known = hard.date && hard.date >= now;
+    const words = known ? say(hard.date) : hard.note;
+    if (!words) return "";
+    const link = String(hard.link).startsWith("https://") ? ` <a href="${encodeURI(hard.link)}">${known ? "Details" : "Check"}</a>` : "";
+    return `<div class="next hard"><div><small>Hard rubbish</small>${known ? `<strong>${words}</strong>` : words}${link}</div></div>`;
+  }
+
   function render() {
     const now = today(), el = $("home");
     const days = ((data && data.collections) || []).map((c) => ({ date: c.date, bins: c.bins.filter((b) => BINS[b]) }))
       .filter((c) => c.bins.length && c.date >= now);
     const site = data && String(data.council).startsWith("https://") ? encodeURI(data.council) : "https://www.monash.vic.gov.au";
-    const link = site.endsWith("monash.vic.gov.au") ? site + "/Waste-Sustainability/Bin-Collection/When-we-collect-your-bins" : site;
-    const council = `<a href="${link}">See council website</a>`;
+    const council = `<a href="${site}">See council website</a>`;
     if (!days.length) {
       el.className = "";
       el.innerHTML = `<div class="top"><div class="today mute">${say(now)}</div><h1>Can’t show your bins</h1><p class="lead">Check your internet and open this again, or use the council website.</p></div><div class="low"><p class="when">${council}</p></div>`;
@@ -142,7 +154,8 @@ ol b{display:block}
       ${age > 4 ? `<p class="warn">These dates were last checked on ${say(data.checked)}. Please confirm on the council website.</p>` : ""}
       <p class="when">${when}</p>
       ${after ? `<div class="next"><div><small>${label}, ${say(after.date, "short")}</small><strong>${names(after.bins)}</strong></div><div class="dots" aria-hidden="true">${after.bins.map((b) => `<i style="background:${BINS[b][3]}"></i>`).join("")}</div></div>` : ""}
-      <p class="foot">Checked ${age <= 0 ? "today" : age === 1 ? "yesterday" : say(data.checked)}. ${council}</p></div>`;
+      ${hardRow(now)}
+      <p class="foot">${data.worked_out ? "Worked out from the council’s calendar" : `Checked ${age <= 0 ? "today" : age === 1 ? "yesterday" : say(data.checked)}`}. ${council}</p></div>`;
   }
 
   async function load() {
@@ -161,6 +174,8 @@ ol b{display:block}
     $("home").hidden = true; $("help").hidden = false;
     $("ios").hidden = !apple; $("android").hidden = apple || !!prompt;
     $("install").hidden = apple || !prompt;
+    $("more").textContent = apple ? "Add a widget as well" : "Get the app with a widget";
+    $("more").href = apple ? "widget.html" : "android.html";
     $("swap").textContent = apple ? "I have an Android phone" : "I have an iPhone";
     $("swap").onclick = () => help(!apple);
   }

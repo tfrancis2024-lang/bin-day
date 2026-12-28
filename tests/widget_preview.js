@@ -54,7 +54,8 @@ async function run(now, family, online = true, disk = {}) {
 (async () => {
   let out = "<!doctype html><meta charset=utf-8><style>body{background:#4a6288;font-family:Arial;display:flex;flex-wrap:wrap;gap:20px;width:740px;padding:20px;margin:0}</style>";
   for (const day of ["2026-12-28", "2026-12-26", "2026-12-29", "2027-01-11"]) for (const f of ["small", "medium"]) out += await run(day, f);
-  const disk = {}; await run("2026-12-26", "small", true, disk);
+  DATA.hard = { date: "2027-02-10" }; for (const d of ["2026-12-28", "2026-12-26"]) for (const f of ["small", "medium"]) out += await run(d, f);
+  delete DATA.hard; const disk = {}; await run("2026-12-26", "small", true, disk);
   out += await run("2026-12-28", "small", false, disk) + await run("2026-12-26", "small", false, {});
   console.log(out);
 })().catch((e) => { console.error(e); process.exit(1); });

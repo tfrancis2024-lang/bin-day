@@ -51,6 +51,38 @@ class Tests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             ub.parse_homes("")
 
+    def test_hard_rubbish(self):
+        self.assertEqual(ub.read_hard(HTML, TODAY), (True, dt.date(2027, 3, 1)))
+        self.assertEqual(ub.read_hard(HTML.replace("Mon 1/3/2027", "No date"), TODAY), (True, None))
+        self.assertEqual(ub.read_hard("<h3>Recycling</h3>", TODAY), (False, None))
+
+    def test_councils(self):
+        homes = ub.parse_homes("a1 | 4 Test St | council=stonnington\nb1 | Boroondara | red=6/1/2027 | hard=2027-03-10\nc1 | 5 Test St")
+        self.assertEqual(homes["a1"]["council"], "https://www.stonnington.vic.gov.au")
+        self.assertEqual((homes["a1"]["interval"]["red"], homes["a1"]["interval"]["green"]), (7, 14))
+        self.assertEqual((homes["b1"]["red"], homes["b1"]["hard"]), (dt.date(2027, 1, 6), dt.date(2027, 3, 10)))
+        self.assertEqual((homes["c1"]["council"], homes["c1"]["interval"]["red"]), (ub.MONASH, 14))
+        with self.assertRaises(SystemExit):
+            ub.parse_homes("b1 | boroondara")
+
+    def test_boroondara(self):
+        today, wed = dt.date(2026, 12, 28), dt.date(2027, 1, 6)
+        plan = ub.boroondara_schedule(wed, ub.COUNCILS["boroondara"]["interval"], today)
+        self.assertEqual(plan[0], {"date": "2026-12-30", "bins": ["green", "yellow"]})
+        self.assertEqual(plan[1], {"date": "2027-01-06", "bins": ["green", "yellow", "red"]})
+        # The same answer months later, from the same starting date.
+        later = ub.boroondara_schedule(wed, ub.COUNCILS["boroondara"]["interval"], dt.date(2027, 6, 1))
+        self.assertEqual(later[0], {"date": "2027-06-02", "bins": ["green", "yellow"]})
+        self.assertIn("red", later[1]["bins"])
+        # Fridays: New Year's Day and Good Friday move to Saturday, whichever date they gave.
+        for red in (dt.date(2027, 1, 1), dt.date(2027, 1, 2)):
+            friday = ub.boroondara_schedule(red, ub.COUNCILS["boroondara"]["interval"], today)
+            self.assertEqual(friday[0], {"date": "2027-01-02", "bins": ["green", "yellow", "red"]})
+            self.assertEqual(friday[1]["date"], "2027-01-08")
+        self.assertEqual(ub.boroondara_day(dt.date(2027, 3, 26)), dt.date(2027, 3, 27))
+        # On a moved day itself, the bins still show.
+        self.assertEqual(ub.boroondara_schedule(dt.date(2027, 1, 1), ub.COUNCILS["boroondara"]["interval"], dt.date(2027, 1, 2))[0]["date"], "2027-01-02")
+
     def test_empty_page_is_an_error(self):
         with self.assertRaises(ub.LookupFailed):
             ub.read_services("<p>Nothing</p>", TODAY)

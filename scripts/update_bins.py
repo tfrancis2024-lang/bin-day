@@ -5,7 +5,10 @@ Homes come from the BIN_HOMES secret, one per line:
 
     nickname | address
     nickname | address | red=7
-    nickname | address | council=https://www.example.vic.gov.au
+    nickname | address | council=stonnington
+    nickname | boroondara | red=2027-01-06      (next red bin date, no address needed)
+
+Add "| hard=2027-03-10" to any line to show a hard rubbish collection you have booked.
 
 Addresses are never printed or saved. No packages needed beyond Python itself.
 """
@@ -26,6 +29,31 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parent.parent
 DATA, APP, SITE = ROOT / "data", ROOT / "app", ROOT / "_site"
 MONASH = "https://www.monash.vic.gov.au"
+# Bin page, hard rubbish page and note for each council. "interval" is days between collections.
+COUNCILS = {
+    "monash": {
+        "url": MONASH,
+        "bins": "/Waste-Sustainability/Bin-Collection/When-we-collect-your-bins",
+        "hard": "/Waste-Sustainability/Hard-Waste/When-we-collect-your-hard-waste",
+        "note": "No date yet. Monash moves to bookings in 2027.",
+    },
+    "stonnington": {
+        "url": "https://www.stonnington.vic.gov.au",
+        "bins": "/Services/Waste-and-recycling/Find-your-dates/Find-your-bin-days",
+        "hard": "/Services/Waste-and-recycling/Find-your-hard-waste-dates",
+        "note": "No date yet. Stonnington sets dates closer to the time.",
+        "interval": {"red": 7, "green": 14, "yellow": 14},
+    },
+    # Boroondara has no address lookup we can use, but its pattern is simple:
+    # green and yellow every week, red every second week.
+    "boroondara": {
+        "url": "https://www.boroondara.vic.gov.au",
+        "bins": "/services/waste-and-recycling/bins/find-your-bin-day",
+        "hard": "/services/waste-and-recycling/hard-waste-collection",
+        "note": "You book this. 2 free a year.",
+        "interval": {"red": 14, "green": 7, "yellow": 7},
+    },
+}
 WEEKS_AHEAD = 8
 # Usual days between collections. Override per home, e.g. red=7 for shared bins.
 INTERVAL = {"green": 7, "yellow": 14, "red": 14, "purple": 28}
@@ -36,6 +64,16 @@ MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", 
 
 class LookupFailed(Exception):
     """Message is safe to print: it must never contain an address."""
+
+
+def read_day(text):
+    """Read 2027-01-06 or 6/1/2027. Returns None if it is not a date."""
+    for pattern in ("%Y-%m-%d", "%d/%m/%Y"):
+        try:
+            return dt.datetime.strptime(text, pattern).date()
+        except ValueError:
+            pass
+    return None
 
 
 def parse_homes(text):
@@ -52,15 +90,33 @@ def parse_homes(text):
             raise SystemExit(f"BIN_HOMES line {number}: nickname can only use letters, numbers and dashes")
         if name in homes:
             raise SystemExit(f"BIN_HOMES line {number}: nickname is used twice")
-        home = {"address": parts[1], "council": MONASH, "interval": dict(INTERVAL)}
+        own = parts[1].lower() == "boroondara"
+        home = {"address": parts[1], "council": MONASH, "interval": dict(INTERVAL),
+                "info": COUNCILS["boroondara" if own else "monash"], "red": None, "hard": None}
+        for option in parts[2:]:  # council first, so its usual pattern can be adjusted
+            key, _, value = (x.strip() for x in option.partition("="))
+            if key == "council" and value.lower() in COUNCILS:
+                home["info"] = COUNCILS[value.lower()]
+        home["council"] = home["info"]["url"]
+        home["interval"].update(home["info"].get("interval", {}))
         for option in filter(None, parts[2:]):
             key, _, value = (x.strip() for x in option.partition("="))
-            if key == "council" and value.startswith("https://"):
+            if key == "council" and value.lower() in ("monash", "stonnington"):
+                pass
+            elif key == "council" and value.startswith("https://"):
                 home["council"] = value.rstrip("/")
+                home["info"] = next((c for c in COUNCILS.values() if c["url"] == home["council"]), {})
+                home["interval"].update(home["info"].get("interval", {}))
+            elif key == "hard" and read_day(value):
+                home["hard"] = read_day(value)
+            elif own and key == "red" and read_day(value):
+                home["red"] = read_day(value)
             elif key in INTERVAL and value.isdigit() and int(value) > 0:
                 home["interval"][key] = int(value)
             else:
                 raise SystemExit(f"BIN_HOMES line {number}: option not understood")
+        if home["council"] == COUNCILS["boroondara"]["url"] and not home["red"]:
+            raise SystemExit(f"BIN_HOMES line {number}: Boroondara homes look like 'nickname | boroondara | red=2027-01-06'")
         homes[name] = home
     if not homes:
         raise SystemExit("The BIN_HOMES secret is missing or empty. See README, step 3.")
@@ -248,6 +304,54 @@ def read_services(html, today):
     return result
 
 
+def read_hard(html, today):
+    """Return (is hard rubbish listed, its next date or None)."""
+    parser = ServiceParser()
+    parser.feed(html)
+    listed = False
+    for service in parser.services:
+        if "hard" in service["type"].lower():
+            listed = True
+            # Only a real date counts, never "every Tuesday".
+            date = parse_date(re.sub("every", "", service["next"], flags=re.I), today)
+            if date and today <= date <= today + dt.timedelta(400):
+                return True, date
+    return listed, None
+
+
+def easter(year):
+    a, b, c = year % 19, year // 100, year % 100
+    h = (19 * a + b - b // 4 - (b - (b + 8) // 25 + 1) // 3 + 15) % 30
+    k = (32 + 2 * (b % 4) + 2 * (c // 4) - h - c % 4) % 7
+    m = (a + 11 * h + 22 * k) // 451
+    month, day = divmod(h + k - 7 * m + 114, 31)
+    return dt.date(year, month, day + 1)
+
+
+def boroondara_day(date):
+    """No collections on these three days: they move to that week's Saturday."""
+    closed = (date.month, date.day) in ((1, 1), (12, 25)) or date == easter(date.year) - dt.timedelta(2)
+    return date + dt.timedelta(5 - date.weekday()) if closed and date.weekday() < 5 else date
+
+
+def boroondara_schedule(red, interval, today):
+    """Work out the weeks ahead from one red bin date."""
+    if red.weekday() == 5 and boroondara_day(red - dt.timedelta(1)) == red:
+        red -= dt.timedelta(1)  # They gave a moved date: use the usual Friday.
+    if red.weekday() > 4:
+        raise LookupFailed("bin dates: the red bin date is on a weekend. Check it on the council site")
+    days = {}
+    for colour in ("green", "yellow", "red"):
+        step = interval[colour]
+        date = red + dt.timedelta(((today - red).days // step - 1) * step)
+        while date <= today + dt.timedelta(weeks=WEEKS_AHEAD):
+            actual = boroondara_day(date)
+            if actual >= today:
+                days.setdefault(actual, set()).add(colour)
+            date += dt.timedelta(step)
+    return [{"date": d.isoformat(), "bins": sorted(days[d], key=ORDER.index)} for d in sorted(days)]
+
+
 def build_schedule(next_dates, interval, today):
     """Council gives only the next date per bin; repeat it to cover the weeks ahead."""
     days = {}
@@ -260,6 +364,9 @@ def build_schedule(next_dates, interval, today):
 
 
 def look_up(home, today):
+    """Return (collections, hard rubbish date or None)."""
+    if home["red"]:
+        return boroondara_schedule(home["red"], home["interval"], today), None
     place = find_place(home)
     reply = get_json(
         home["council"] + "/ocapi/Public/myarea/wasteservices",
@@ -267,7 +374,9 @@ def look_up(home, today):
     )
     if not isinstance(reply, dict) or not reply.get("success") or not reply.get("responseContent"):
         raise LookupFailed("bin dates: the council has no dates for this address")
-    return build_schedule(read_services(reply["responseContent"], today), home["interval"], today)
+    listed, hard = read_hard(reply["responseContent"], today)
+    print(f"  hard rubbish: {'has a date' if hard else 'listed without a date' if listed else 'not listed'}")
+    return build_schedule(read_services(reply["responseContent"], today), home["interval"], today), hard
 
 
 def build_site(names):
@@ -290,7 +399,7 @@ def main():
     for number, (name, home) in enumerate(homes.items(), 1):
         print(f"Home {number} of {len(homes)}")
         try:
-            collections = look_up(home, today)
+            collections, hard = look_up(home, today)
         except LookupFailed as error:
             failed = True
             print(f"  FAILED {error}")
@@ -299,7 +408,17 @@ def main():
             failed = True
             print(f"  FAILED unexpected {type(error).__name__}")
             continue
-        payload = {"checked": today.isoformat(), "council": home["council"], "collections": collections}
+        info = home["info"]
+        booked = home["hard"] if home["hard"] and home["hard"] >= today else None
+        hard = min(filter(None, (booked, hard)), default=None)
+        payload = {
+            "checked": today.isoformat(),
+            "council": home["council"] + info.get("bins", ""),
+            "worked_out": bool(home["red"]),
+            "hard": {"date": hard.isoformat() if hard else None, "note": info.get("note", ""),
+                     "link": home["council"] + info.get("hard", "")},
+            "collections": collections,
+        }
         (DATA / f"{name}.json").write_text(json.dumps(payload, indent=1) + "\n")
         print(f"  OK: {len(collections)} collection days saved")
     for old in DATA.glob("*.json"):

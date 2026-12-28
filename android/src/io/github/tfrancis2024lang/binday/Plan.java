@@ -19,6 +19,7 @@ final class Plan {
     String label;
     String title;
     String foot;
+    String hard = "";
     final List<Bin> bins = new ArrayList<>();
 
     enum Bin {
@@ -86,6 +87,12 @@ final class Plan {
             plan.label = "Put out";
             plan.title = plan.night ? "Tonight" : SHORT.format(date.minusDays(1));
             plan.foot = "Collected " + SHORT.format(date);
+        }
+        try {
+            LocalDate hard = LocalDate.parse(data.getJSONObject("hard").getString("date"));
+            if (!hard.isBefore(today)) plan.hard = "Hard rubbish " + DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH).format(hard);
+        } catch (Exception ignored) {
+            // No hard rubbish date.
         }
         if (old) plan.foot = "Old dates, please check";
         return plan;

@@ -13,7 +13,8 @@ emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftsh
 timeout 300 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done' || { echo "phone did not start"; tail -20 out/emulator.log; exit 1; }
 sleep 20
 PKG=io.github.tfrancis2024lang.binday
-shot() { sleep "${2:-2}"; adb exec-out screencap -p > "out/shots/$1.png"; echo "picture: $1"; }
+shot() { sleep "${2:-2}"; adb exec-out screencap -p > "out/shots/$1.png"; echo "picture: $1"
+  if command -v convert > /dev/null; then echo "::group::image $1"; convert "out/shots/$1.png" -resize 420x -quality 72 jpg:- | base64 -w 200 | sed 's/^/IMG /'; echo "::endgroup::"; fi; }
 # Tap the first thing on screen whose text matches.
 tap() {
   for _ in 1 2 3 4 5 6; do
@@ -73,6 +74,22 @@ adb shell am broadcast -a android.intent.action.TIME_SET -p $PKG > /dev/null
 shot 6-night 5
 adb shell am start -W -n $PKG/.MainActivity > /dev/null
 shot 7-app-night 6
+# Three bins plus a hard rubbish date: the fullest the widget gets.
+adb shell am force-stop $PKG
+python3 - "$home" "$night" <<'P' > out/prefs.xml
+import datetime as d, json, sys
+from xml.sax.saxutils import escape
+now = d.datetime.strptime(sys.argv[2], "%m%d%H%M%Y").date()
+data = {"checked": str(now), "hard": {"date": str(now + d.timedelta(40))},
+        "collections": [{"date": str(now + d.timedelta(1)), "bins": ["green", "yellow", "red"]}]}
+print(f'<map><string name="home">{sys.argv[1]}</string><string name="data">{escape(json.dumps(data))}</string></map>')
+P
+adb push out/prefs.xml /data/local/tmp/prefs.xml > /dev/null
+adb shell "cat /data/local/tmp/prefs.xml > /data/data/$PKG/shared_prefs/bins.xml"
+adb shell svc wifi disable; adb shell svc data disable
+adb shell am broadcast -f 32 -n $PKG/.BinWidget -a android.intent.action.TIME_SET > /dev/null
+adb shell input keyevent HOME
+shot 8-three-bins 5
 if adb logcat -d -b crash | grep -q "$PKG"; then echo "FAIL: the app crashed"; adb logcat -d -b crash | tail -40; result=1; fi
 adb emu kill > /dev/null 2>&1
 [ $result = 0 ] && echo "ALL GOOD"
