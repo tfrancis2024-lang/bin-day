@@ -30,6 +30,7 @@ from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA, APP, SITE = ROOT / "data", ROOT / "app", ROOT / "_site"
+ZONES = ROOT / "maps" / "boroondara.json"
 MONASH = "https://www.monash.vic.gov.au"
 # Bin page, hard rubbish page and note for each council. "interval" is days between collections.
 COUNCILS = {
@@ -140,13 +141,13 @@ def get_json(url, params, what):
         raise LookupFailed(f"{what}: the site did not return data (it may block automated checks)") from None
 
 
-def get_text(url, params, what):
+def get_text(url, params, what, tries=3):
     request = urllib.request.Request(
         url + ("?" + urllib.parse.urlencode(params) if params else ""),
         headers={"Accept": "application/json, */*", "User-Agent": "family-bin-day/1.0 (one check a day)"},
     )
     reason = "unknown error"
-    for attempt in range(3):
+    for attempt in range(tries):
         if attempt:
             time.sleep(5 * attempt)
         try:
@@ -369,6 +370,26 @@ def read_zones(script):
     return zones
 
 
+def current_zones(today):
+    """The council's map if it answers, else our saved copy. Its site is often slow, and zones rarely change."""
+    saved = json.loads(ZONES.read_text()) if ZONES.exists() else None
+    try:
+        zones = read_zones(get_text(BOROONDARA_MAP, None, "zone map", tries=1 if saved else 3))
+    except LookupFailed as error:
+        if not saved:
+            raise
+        age = (today - dt.date.fromisoformat(saved["saved"])).days
+        print(f"  using the saved zone map, {age} days old ({error})")
+        if age > 90:
+            print("::warning::The Boroondara zone map has not refreshed for 90 days. Check a date on the council site.")
+        return saved["zones"]
+    zones = [[day, week, [[round(x, 6), round(y, 6)] for x, y in outline]] for day, week, outline in zones]
+    ZONES.parent.mkdir(exist_ok=True)
+    ZONES.write_text(json.dumps({"source": BOROONDARA_MAP, "saved": today.isoformat(), "zones": zones}, separators=(",", ":")) + "\n")
+    print("  zone map: fresh from the council")
+    return zones
+
+
 def inside(x, y, outline):
     found = False
     for (x1, y1), (x2, y2) in zip(outline, outline[1:] + outline[:1]):
@@ -399,9 +420,9 @@ def find_points(address):
     raise LookupFailed("address search: no match. Check the spelling, and include the suburb and postcode")
 
 
-def boroondara_zone(address):
+def boroondara_zone(address, today):
     """Return a date in the home's red bin week, from its zone."""
-    zones = read_zones(get_text(BOROONDARA_MAP, None, "zone map"))
+    zones = current_zones(today)
     found = {next(((day, week) for day, week, outline in zones if inside(x, y, outline)), None)
              for x, y in find_points(address)}
     if len(found) > 1:
@@ -446,7 +467,7 @@ def look_up(home, today):
     if home["red"]:
         return boroondara_schedule(home["red"], home["interval"], today), None
     if home["info"] is COUNCILS["boroondara"]:
-        return boroondara_schedule(boroondara_zone(home["address"]), home["interval"], today), None
+        return boroondara_schedule(boroondara_zone(home["address"], today), home["interval"], today), None
     place = find_place(home)
     reply = get_json(
         home["council"] + "/ocapi/Public/myarea/wasteservices",
