@@ -134,14 +134,14 @@ def all_homes(env):
     return homes
 
 
-def get_json(url, params, what):
+def get_json(url, params, what, wait=30):
     try:
-        return json.loads(get_text(url, params, what))
+        return json.loads(get_text(url, params, what, wait=wait))
     except ValueError:
         raise LookupFailed(f"{what}: the site did not return data (it may block automated checks)") from None
 
 
-def get_text(url, params, what, tries=3):
+def get_text(url, params, what, tries=3, wait=30):
     request = urllib.request.Request(
         url + ("?" + urllib.parse.urlencode(params) if params else ""),
         headers={"Accept": "application/json, */*", "User-Agent": "family-bin-day/1.0 (one check a day)"},
@@ -151,7 +151,7 @@ def get_text(url, params, what, tries=3):
         if attempt:
             time.sleep(5 * attempt)
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
+            with urllib.request.urlopen(request, timeout=wait) as response:
                 return response.read().decode("utf-8", "replace")
         except urllib.error.HTTPError as error:
             reason = f"the site answered HTTP {error.code}"
@@ -398,8 +398,12 @@ def inside(x, y, outline):
     return found
 
 
-def find_points(address):
+def find_points(address, zones):
     """Ask the Victorian Government's address map where a home is: [(longitude, latitude)]."""
+    # Only search around Boroondara: looking through the whole state is too slow.
+    xs = [x for _, _, outline in zones for x, _ in outline]
+    ys = [y for _, _, outline in zones for _, y in outline]
+    area = f"BBOX(geom,{min(xs)},{min(ys)},{max(xs)},{max(ys)},'EPSG:4326')"
     wanted = " ".join(words(address)).upper()  # letters, numbers, / and - only, so safe in a query
     if not re.match(r"[0-9A-Z]*[0-9][0-9A-Z/-]* .+", wanted):
         raise LookupFailed("address search: the address must start with its number")
@@ -412,19 +416,19 @@ def find_points(address):
         reply = get_json(VICTORIA_ADDRESSES, {
             "service": "WFS", "version": "2.0.0", "request": "GetFeature", "outputFormat": "application/json",
             "typeNames": "open-data-platform:address", "srsName": "EPSG:4326", "count": 100,
-            "cql_filter": f"ezi_address LIKE '{pattern}'",
-        }, "address search")
+            "cql_filter": f"{area} AND ezi_address LIKE '{pattern}'",
+        }, "address search", wait=60)
         points = [tuple(f["geometry"]["coordinates"][:2]) for f in reply.get("features") or [] if f.get("geometry")]
         if points:
             return points
-    raise LookupFailed("address search: no match. Check the spelling, and include the suburb and postcode")
+    raise LookupFailed("address search: no match in Boroondara. Check the spelling, suburb and postcode, or try council=stonnington")
 
 
 def boroondara_zone(address, today):
     """Return a date in the home's red bin week, from its zone."""
     zones = current_zones(today)
     found = {next(((day, week) for day, week, outline in zones if inside(x, y, outline)), None)
-             for x, y in find_points(address)}
+             for x, y in find_points(address, zones)}
     if len(found) > 1:
         raise LookupFailed("address search: it matches homes in different zones. Include the suburb and postcode")
     zone = found.pop()
