@@ -1,0 +1,80 @@
+{
+ "checked": "2026-12-28",
+ "council": "https://www.boroondara.vic.gov.au/services/waste-and-recycling/bins/find-your-bin-day",
+ "worked_out": false,
+ "hard": {
+  "date": null,
+  "note": "You book this. 2 free a year.",
+  "link": "https://www.boroondara.vic.gov.au/services/waste-and-recycling/hard-waste-collection"
+ },
+ "collections": [
+  {
+   "date": "2026-12-28",
+   "bins": [
+    "green",
+    "yellow",
+    "red"
+   ]
+  },
+  {
+   "date": "2027-01-04",
+   "bins": [
+    "green",
+    "yellow"
+   ]
+  },
+  {
+   "date": "2027-01-11",
+   "bins": [
+    "green",
+    "yellow",
+    "red"
+   ]
+  },
+  {
+   "date": "2027-01-18",
+   "bins": [
+    "green",
+    "yellow"
+   ]
+  },
+  {
+   "date": "2027-01-25",
+   "bins": [
+    "green",
+    "yellow",
+    "red"
+   ]
+  },
+  {
+   "date": "2027-02-01",
+   "bins": [
+    "green",
+    "yellow"
+   ]
+  },
+  {
+   "date": "2027-02-08",
+   "bins": [
+    "green",
+    "yellow",
+    "red"
+   ]
+  },
+  {
+   "date": "2027-02-15",
+   "bins": [
+    "green",
+    "yellow"
+   ]
+  },
+  {
+   "date": "2027-02-22",
+   "bins": [
+    "green",
+    "yellow",
+    "red"
+   ]
+  }
+ ]
+}
