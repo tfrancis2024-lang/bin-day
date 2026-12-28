@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Look up bin days for each home and build the website.
 
-Homes come from the BIN_HOMES secret, one per line:
+Homes come from the secrets HOME_1 to HOME_10, one home in each
+(or BIN_HOMES, with one home per line):
 
     nickname | address
     nickname | address | red=7
     nickname | address | council=stonnington
-    nickname | boroondara | red=2027-01-06      (next red bin date, no address needed)
+    nickname | address | council=boroondara
+    nickname | boroondara | red=2027-01-06      (next red bin date, if you'd rather not give an address)
 
 Add "| hard=2027-03-10" to any line to show a hard rubbish collection you have booked.
 
@@ -44,8 +46,8 @@ COUNCILS = {
         "note": "No date yet. Stonnington sets dates closer to the time.",
         "interval": {"red": 7, "green": 14, "yellow": 14},
     },
-    # Boroondara has no address lookup we can use, but its pattern is simple:
-    # green and yellow every week, red every second week.
+    # Boroondara publishes a map of zones instead of dates: see boroondara_zone below.
+    # Green and yellow go out every week, red every second week.
     "boroondara": {
         "url": "https://www.boroondara.vic.gov.au",
         "bins": "/services/waste-and-recycling/bins/find-your-bin-day",
@@ -76,7 +78,7 @@ def read_day(text):
     return None
 
 
-def parse_homes(text):
+def parse_homes(text, source="BIN_HOMES"):
     homes = {}
     for number, line in enumerate(text.splitlines(), 1):
         line = line.strip()
@@ -84,12 +86,12 @@ def parse_homes(text):
             continue
         parts = [p.strip() for p in line.split("|")]
         if len(parts) < 2 or not parts[1]:
-            raise SystemExit(f"BIN_HOMES line {number}: expected 'nickname | address'")
+            raise SystemExit(f"{source} line {number}: expected 'nickname | address'")
         name = parts[0].lower()
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,40}", name):
-            raise SystemExit(f"BIN_HOMES line {number}: nickname can only use letters, numbers and dashes")
+            raise SystemExit(f"{source} line {number}: nickname can only use letters, numbers and dashes")
         if name in homes:
-            raise SystemExit(f"BIN_HOMES line {number}: nickname is used twice")
+            raise SystemExit(f"{source} line {number}: nickname is used twice")
         own = parts[1].lower() == "boroondara"
         home = {"address": parts[1], "council": MONASH, "interval": dict(INTERVAL),
                 "info": COUNCILS["boroondara" if own else "monash"], "red": None, "hard": None}
@@ -101,7 +103,7 @@ def parse_homes(text):
         home["interval"].update(home["info"].get("interval", {}))
         for option in filter(None, parts[2:]):
             key, _, value = (x.strip() for x in option.partition("="))
-            if key == "council" and value.lower() in ("monash", "stonnington"):
+            if key == "council" and value.lower() in COUNCILS:
                 pass
             elif key == "council" and value.startswith("https://"):
                 home["council"] = value.rstrip("/")
@@ -114,19 +116,34 @@ def parse_homes(text):
             elif key in INTERVAL and value.isdigit() and int(value) > 0:
                 home["interval"][key] = int(value)
             else:
-                raise SystemExit(f"BIN_HOMES line {number}: option not understood")
-        if home["council"] == COUNCILS["boroondara"]["url"] and not home["red"]:
-            raise SystemExit(f"BIN_HOMES line {number}: Boroondara homes look like 'nickname | boroondara | red=2027-01-06'")
+                raise SystemExit(f"{source} line {number}: option not understood")
+        if own and not home["red"]:
+            raise SystemExit(f"{source} line {number}: add an address, or use 'nickname | boroondara | red=2027-01-06'")
         homes[name] = home
+    return homes
+
+
+def all_homes(env):
+    """BIN_HOMES, then HOME_1 to HOME_10. A later one replaces the same nickname."""
+    homes = {}
+    for source in ["BIN_HOMES"] + [f"HOME_{n}" for n in range(1, 11)]:
+        homes.update(parse_homes(env.get(source) or "", source))
     if not homes:
-        raise SystemExit("The BIN_HOMES secret is missing or empty. See README, step 3.")
+        raise SystemExit("No homes yet. Add a secret called HOME_1. See README, step 3.")
     return homes
 
 
 def get_json(url, params, what):
+    try:
+        return json.loads(get_text(url, params, what))
+    except ValueError:
+        raise LookupFailed(f"{what}: the site did not return data (it may block automated checks)") from None
+
+
+def get_text(url, params, what):
     request = urllib.request.Request(
-        url + "?" + urllib.parse.urlencode(params),
-        headers={"Accept": "application/json", "User-Agent": "family-bin-day/1.0 (one check a day)"},
+        url + ("?" + urllib.parse.urlencode(params) if params else ""),
+        headers={"Accept": "application/json, */*", "User-Agent": "family-bin-day/1.0 (one check a day)"},
     )
     reason = "unknown error"
     for attempt in range(3):
@@ -134,17 +151,13 @@ def get_json(url, params, what):
             time.sleep(5 * attempt)
         try:
             with urllib.request.urlopen(request, timeout=30) as response:
-                body = response.read().decode("utf-8", "replace")
-            try:
-                return json.loads(body)
-            except ValueError:
-                raise LookupFailed(f"{what}: the council site did not return data (it may block automated checks)") from None
+                return response.read().decode("utf-8", "replace")
         except urllib.error.HTTPError as error:
-            reason = f"council site answered HTTP {error.code}"
+            reason = f"the site answered HTTP {error.code}"
             if error.code in (401, 403, 404):
                 break
         except OSError as error:
-            reason = f"could not reach the council site ({type(error).__name__})"
+            reason = f"could not reach the site ({type(error).__name__})"
     raise LookupFailed(f"{what}: {reason}")
 
 
@@ -334,6 +347,71 @@ def boroondara_day(date):
     return date + dt.timedelta(5 - date.weekday()) if closed and date.weekday() < 5 else date
 
 
+BOROONDARA_MAP = "https://cdn.boroondara.vic.gov.au/binday/js/main-v2.min.js"
+VICTORIA_ADDRESSES = "https://opendata.maps.vic.gov.au/geoserver/wfs"
+# The council's own page counts weeks from this Sunday: even weeks are A, odd weeks are B.
+WEEK_A_SUNDAY = dt.date(2023, 4, 2)
+
+
+def read_zones(script):
+    """Pull the zone map out of the council's bin day page: [(day, week, outline)]."""
+    start = script.find("polygonData=")
+    end = re.search(r'week:"[AB]"\}\}\]\}', script)
+    try:
+        text = script[start + len("polygonData="):end.end()]
+        features = json.loads(re.sub(r'(?<!["\w])([a-zA-Z_]\w*):', r'"\1":', text))["features"]
+        zones = [(WEEKDAYS.index(f["properties"]["day"].lower()), f["properties"]["week"],
+                  f["geometry"]["coordinates"][0]) for f in features]
+    except (AttributeError, KeyError, IndexError, TypeError, ValueError):
+        raise LookupFailed("zone map: the council page layout may have changed") from None
+    if start < 0 or not zones or any(day > 4 or week not in ("A", "B") for day, week, _ in zones):
+        raise LookupFailed("zone map: the council page layout may have changed")
+    return zones
+
+
+def inside(x, y, outline):
+    found = False
+    for (x1, y1), (x2, y2) in zip(outline, outline[1:] + outline[:1]):
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+            found = not found
+    return found
+
+
+def find_points(address):
+    """Ask the Victorian Government's address map where a home is: [(longitude, latitude)]."""
+    wanted = " ".join(words(address)).upper()  # letters, numbers, / and - only, so safe in a query
+    if not re.match(r"[0-9A-Z]*[0-9][0-9A-Z/-]* .+", wanted):
+        raise LookupFailed("address search: the address must start with its number")
+    tries = [wanted + "%"]
+    if "/" in wanted.split()[0]:
+        tries.append(wanted.split("/")[-1] + "%")  # the whole building, if the unit is not listed
+    else:
+        tries.append("%/" + wanted + "%")  # only units are listed at this number
+    for pattern in tries:
+        reply = get_json(VICTORIA_ADDRESSES, {
+            "service": "WFS", "version": "2.0.0", "request": "GetFeature", "outputFormat": "application/json",
+            "typeNames": "open-data-platform:address", "srsName": "EPSG:4326", "count": 100,
+            "cql_filter": f"ezi_address LIKE '{pattern}'",
+        }, "address search")
+        points = [tuple(f["geometry"]["coordinates"][:2]) for f in reply.get("features") or [] if f.get("geometry")]
+        if points:
+            return points
+    raise LookupFailed("address search: no match. Check the spelling, and include the suburb and postcode")
+
+
+def boroondara_zone(address):
+    """Return a date in the home's red bin week, from its zone."""
+    zones = read_zones(get_text(BOROONDARA_MAP, None, "zone map"))
+    found = {next(((day, week) for day, week, outline in zones if inside(x, y, outline)), None)
+             for x, y in find_points(address)}
+    if len(found) > 1:
+        raise LookupFailed("address search: it matches homes in different zones. Include the suburb and postcode")
+    zone = found.pop()
+    if zone is None:
+        raise LookupFailed("zone map: this address is not in a Boroondara bin zone. Is it in Stonnington?")
+    return WEEK_A_SUNDAY + dt.timedelta(1 + zone[0] + (7 if zone[1] == "B" else 0))
+
+
 def boroondara_schedule(red, interval, today):
     """Work out the weeks ahead from one red bin date."""
     if red.weekday() == 5 and boroondara_day(red - dt.timedelta(1)) == red:
@@ -367,6 +445,8 @@ def look_up(home, today):
     """Return (collections, hard rubbish date or None)."""
     if home["red"]:
         return boroondara_schedule(home["red"], home["interval"], today), None
+    if home["info"] is COUNCILS["boroondara"]:
+        return boroondara_schedule(boroondara_zone(home["address"]), home["interval"], today), None
     place = find_place(home)
     reply = get_json(
         home["council"] + "/ocapi/Public/myarea/wasteservices",
@@ -392,7 +472,7 @@ def build_site(names):
 
 
 def main():
-    homes = parse_homes(os.environ.get("BIN_HOMES", ""))
+    homes = all_homes(os.environ)
     today = dt.datetime.now(ZoneInfo("Australia/Melbourne")).date()
     DATA.mkdir(exist_ok=True)
     failed = False
