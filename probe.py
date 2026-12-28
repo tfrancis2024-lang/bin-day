@@ -1,6 +1,12 @@
 import sys,re,json,subprocess,os,datetime as dt
 sys.path.insert(0,'scripts');import update_bins as ub
 from collections import Counter
+import urllib.request,time
+for h in ({"User-Agent":"family-bin-day/1.0 (one check a day)"},{"User-Agent":"family-bin-day/1.0 (one check a day)","Accept":"application/json, */*"}):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(ub.BOROONDARA_MAP,headers=h),timeout=30) as x: print("try",len(h),x.status,len(x.read()))
+    except Exception as e: print("try",len(h),repr(e)[:200])
+    time.sleep(5)
 js=ub.get_text(ub.BOROONDARA_MAP,None,"zone map")
 i=js.index("function getWasteBinCollectionDates");j=js.index("function checkHoliday",i);k=js.index("function getPlacePredictions",j)
 bad=0;n=0
