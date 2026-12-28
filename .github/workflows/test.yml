@@ -1,0 +1,19 @@
+name: Can phones ask the council directly
+on:
+  push:
+    branches: [phone-lookup-test]
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          for c in www.monash.vic.gov.au www.stonnington.vic.gov.au; do
+            echo "RES == $c search"
+            curl -sS -m 30 -G -D h -o b -A "family-bin-day/1.0" -H "Accept: application/json" -H "Origin: https://tfrancis2024-lang.github.io" --data-urlencode "keywords=4 Carson Street Mulgrave" "https://$c/api/v1/myarea/search"
+            grep -iE "^HTTP|access-control|content-type|cross-origin|x-frame" h | sed 's/^/RES /'; echo "RES bytes $(wc -c < b)"
+            sleep 3
+            echo "RES == $c dates"
+            curl -sS -m 30 -G -D h -o b -A "family-bin-day/1.0" -H "Accept: application/json" -H "Origin: https://tfrancis2024-lang.github.io" -d geolocationid=00000000-0000-0000-0000-000000000000 -d ocsvclang=en-AU "https://$c/ocapi/Public/myarea/wasteservices"
+            grep -iE "^HTTP|access-control|content-type|cross-origin" h | sed 's/^/RES /'; sleep 3
+          done
