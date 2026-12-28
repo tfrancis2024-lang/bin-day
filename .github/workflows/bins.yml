@@ -26,11 +26,23 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: main # always the newest, even when an old run is repeated
 
       - name: Look up bin days
         id: lookup
         env:
           BIN_HOMES: ${{ secrets.BIN_HOMES }}
+          HOME_1: ${{ secrets.HOME_1 }}
+          HOME_2: ${{ secrets.HOME_2 }}
+          HOME_3: ${{ secrets.HOME_3 }}
+          HOME_4: ${{ secrets.HOME_4 }}
+          HOME_5: ${{ secrets.HOME_5 }}
+          HOME_6: ${{ secrets.HOME_6 }}
+          HOME_7: ${{ secrets.HOME_7 }}
+          HOME_8: ${{ secrets.HOME_8 }}
+          HOME_9: ${{ secrets.HOME_9 }}
+          HOME_10: ${{ secrets.HOME_10 }}
         run: python3 scripts/update_bins.py
 
       - name: Save dates

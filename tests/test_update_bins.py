@@ -49,7 +49,9 @@ class Tests(unittest.TestCase):
         self.assertEqual(homes["wombat"]["interval"]["red"], 7)
         self.assertEqual(homes["koala"]["interval"]["red"], 14)
         with self.assertRaises(SystemExit):
-            ub.parse_homes("")
+            ub.all_homes({"BIN_HOMES": "", "HOME_1": ""})
+        both = ub.all_homes({"BIN_HOMES": "koala | 4 Test St\nemu | 6 Test St", "HOME_1": "koala | 9 Test St", "HOME_10": "glen | boroondara | red=2027-01-06"})
+        self.assertEqual((sorted(both), both["koala"]["address"]), (["emu", "glen", "koala"], "9 Test St"))
 
     def test_hard_rubbish(self):
         self.assertEqual(ub.read_hard(HTML, TODAY), (True, dt.date(2027, 3, 1)))

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Look up bin days for each home and build the website.
 
-Homes come from the BIN_HOMES secret, one per line:
+Homes come from the secrets HOME_1 to HOME_10, one home in each
+(or BIN_HOMES, with one home per line):
 
     nickname | address
     nickname | address | red=7
@@ -76,7 +77,7 @@ def read_day(text):
     return None
 
 
-def parse_homes(text):
+def parse_homes(text, source="BIN_HOMES"):
     homes = {}
     for number, line in enumerate(text.splitlines(), 1):
         line = line.strip()
@@ -84,12 +85,12 @@ def parse_homes(text):
             continue
         parts = [p.strip() for p in line.split("|")]
         if len(parts) < 2 or not parts[1]:
-            raise SystemExit(f"BIN_HOMES line {number}: expected 'nickname | address'")
+            raise SystemExit(f"{source} line {number}: expected 'nickname | address'")
         name = parts[0].lower()
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,40}", name):
-            raise SystemExit(f"BIN_HOMES line {number}: nickname can only use letters, numbers and dashes")
+            raise SystemExit(f"{source} line {number}: nickname can only use letters, numbers and dashes")
         if name in homes:
-            raise SystemExit(f"BIN_HOMES line {number}: nickname is used twice")
+            raise SystemExit(f"{source} line {number}: nickname is used twice")
         own = parts[1].lower() == "boroondara"
         home = {"address": parts[1], "council": MONASH, "interval": dict(INTERVAL),
                 "info": COUNCILS["boroondara" if own else "monash"], "red": None, "hard": None}
@@ -114,12 +115,20 @@ def parse_homes(text):
             elif key in INTERVAL and value.isdigit() and int(value) > 0:
                 home["interval"][key] = int(value)
             else:
-                raise SystemExit(f"BIN_HOMES line {number}: option not understood")
+                raise SystemExit(f"{source} line {number}: option not understood")
         if home["council"] == COUNCILS["boroondara"]["url"] and not home["red"]:
-            raise SystemExit(f"BIN_HOMES line {number}: Boroondara homes look like 'nickname | boroondara | red=2027-01-06'")
+            raise SystemExit(f"{source} line {number}: Boroondara homes look like 'nickname | boroondara | red=2027-01-06'")
         homes[name] = home
+    return homes
+
+
+def all_homes(env):
+    """BIN_HOMES, then HOME_1 to HOME_10. A later one replaces the same nickname."""
+    homes = {}
+    for source in ["BIN_HOMES"] + [f"HOME_{n}" for n in range(1, 11)]:
+        homes.update(parse_homes(env.get(source) or "", source))
     if not homes:
-        raise SystemExit("The BIN_HOMES secret is missing or empty. See README, step 3.")
+        raise SystemExit("No homes yet. Add a secret called HOME_1. See README, step 3.")
     return homes
 
 
@@ -392,7 +401,7 @@ def build_site(names):
 
 
 def main():
-    homes = parse_homes(os.environ.get("BIN_HOMES", ""))
+    homes = all_homes(os.environ)
     today = dt.datetime.now(ZoneInfo("Australia/Melbourne")).date()
     DATA.mkdir(exist_ok=True)
     failed = False

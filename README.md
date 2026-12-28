@@ -10,15 +10,15 @@ Every night GitHub looks up each home on the council website, saves the dates, a
    - The `.github` folder is hidden on a Mac. Press Cmd + Shift + . in Finder to see it.
    - Check that `.github/workflows/bins.yml` is there after uploading. Nothing runs without it.
 2. **Turn on the website.** Go to Settings > Pages, and set Source to **GitHub Actions**.
-3. **Add the homes.** Go to Settings > Secrets and variables > Actions > New repository secret. Name it `BIN_HOMES`, with one home per line:
+3. **Add the homes, one secret each.** Go to Settings > Secrets and variables > Actions > New repository secret. Name the first `HOME_1`, the next `HOME_2`, up to `HOME_10`. Each holds one line:
 
    ```
    koala | 4 Carson Street, Mulgrave 3170
-   wombat | 10 Example Road, Glen Waverley 3150
    ```
 
    - Copy each address exactly as the council's address search suggests it.
    - Nicknames are **public**. Use made-up words, not surnames or street names.
+   - An older `BIN_HOMES` secret, with one home per line, still works alongside these.
 4. **Run it.** Go to Actions > Update bin days > Run workflow. A green tick means it worked.
 5. **Check the dates** for every home against the council website before sharing.
 6. **Send each home its link:** `https://tfrancis2024-lang.github.io/bin-day/koala/`
@@ -58,7 +58,7 @@ wattle | boroondara | red=2027-01-06
 
 Its dates are worked out from the council's published pattern, with Christmas Day, New Year's Day and Good Friday moved to Saturday. Check them if the council changes its days.
 
-GitHub never shows a secret again once saved, so keep your own copy of the list. To change it, paste in the whole list again, then run the workflow.
+To change a home, edit only its own secret, then run the workflow.
 
 ## Good to know
 
