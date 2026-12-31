@@ -47,6 +47,12 @@ Add these to the end of a line, with another `|`:
 
 - `red=7` if the red bin is collected weekly, as some shared bins are.
 - `council=stonnington` for a home in Stonnington.
+- For a home in **Greater Dandenong** (such as Springvale or Noble Park), give the next recycling and garden bin dates from the [council page](https://www.greaterdandenong.vic.gov.au/find-my-bin-day) instead of an address. Use `green=none` if there is no garden bin:
+
+  ```
+  wombat | dandenong | yellow=2027-01-05 | green=2027-01-12
+  ```
+
 - `council=https://www.example.vic.gov.au` for another council. This only works if its website uses the same system as Monash (OpenCities).
 - `hard=2027-03-10` to show a hard rubbish collection you have booked.
 

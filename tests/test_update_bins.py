@@ -119,6 +119,26 @@ class Tests(unittest.TestCase):
         self.assertIs(home["info"], ub.COUNCILS["boroondara"])
         self.assertIsNone(home["red"])
 
+    def test_dandenong(self):
+        home = ub.parse_homes("w1 | Dandenong | yellow=5/1/2027 | green=2027-01-12")["w1"]
+        plan = lambda day, h=home: [(c["date"], c["bins"]) for c in ub.dates_schedule(h["starts"], h["interval"], day)[:3]]
+        want = [("2027-01-05", ["yellow", "red"]), ("2027-01-12", ["green", "red"]), ("2027-01-19", ["yellow", "red"])]
+        self.assertEqual(plan(dt.date(2027, 1, 1)), want)
+        self.assertEqual(plan(dt.date(2027, 1, 5)), want)  # collection day itself
+        self.assertEqual(plan(dt.date(2027, 6, 2))[0], ("2027-06-08", ["yellow", "red"]))  # 22 weeks on
+        none = ub.parse_homes("w1 | dandenong | yellow=2027-01-05 | green=none")["w1"]
+        self.assertEqual(plan(dt.date(2027, 1, 6), none)[:2], [("2027-01-12", ["red"]), ("2027-01-19", ["yellow", "red"])])
+        for bad in ("w1 | dandenong", "w1 | dandenong | yellow=2027-01-05", "w1 | 4 Test St | council=dandenong",
+                    "w1 | dandenong | yellow=2027-01-05 | green=2027-01-13"):
+            with self.assertRaises(SystemExit):
+                ub.parse_homes(bad)
+
+    def test_one_bad_home_does_not_stop_others(self):
+        problems = []
+        homes = ub.all_homes({"HOME_1": "koala | 4 Test St", "HOME_2": "oops"}, problems)
+        self.assertEqual((list(homes), len(problems)), (["koala"], 1))
+        self.assertIn("HOME_2", problems[0])
+
     def test_empty_page_is_an_error(self):
         with self.assertRaises(ub.LookupFailed):
             ub.read_services("<p>Nothing</p>", TODAY)

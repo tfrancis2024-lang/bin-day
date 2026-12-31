@@ -9,6 +9,7 @@ Homes come from the secrets HOME_1 to HOME_10, one home in each
     nickname | address | council=stonnington
     nickname | address | council=boroondara
     nickname | boroondara | red=2027-01-06      (next red bin date, if you'd rather not give an address)
+    nickname | dandenong | yellow=2027-01-05 | green=2027-01-12   (next dates; green=none if no garden bin)
 
 Add "| hard=2027-03-10" to any line to show a hard rubbish collection you have booked.
 
@@ -56,6 +57,15 @@ COUNCILS = {
         "note": "You book this. 2 free a year.",
         "interval": {"red": 14, "green": 7, "yellow": 7},
     },
+    # Greater Dandenong's address search is not open to others, so these homes give two dates.
+    # Red goes out every week, yellow and green every second week.
+    "dandenong": {
+        "url": "https://www.greaterdandenong.vic.gov.au",
+        "bins": "/find-my-bin-day",
+        "hard": "/hardwaste",
+        "note": "You book this. 1 free a year.",
+        "interval": {"red": 7, "green": 14, "yellow": 14},
+    },
 }
 WEEKS_AHEAD = 8
 # Usual days between collections. Override per home, e.g. red=7 for shared bins.
@@ -94,8 +104,10 @@ def parse_homes(text, source="BIN_HOMES"):
         if name in homes:
             raise SystemExit(f"{source} line {number}: nickname is used twice")
         own = parts[1].lower() == "boroondara"
+        dates = parts[1].lower() in ("dandenong", "greater dandenong")
         home = {"address": parts[1], "council": MONASH, "interval": dict(INTERVAL),
-                "info": COUNCILS["boroondara" if own else "monash"], "red": None, "hard": None}
+                "info": COUNCILS["boroondara" if own else "dandenong" if dates else "monash"],
+                "red": None, "hard": None, "starts": {}}
         for option in parts[2:]:  # council first, so its usual pattern can be adjusted
             key, _, value = (x.strip() for x in option.partition("="))
             if key == "council" and value.lower() in COUNCILS:
@@ -112,6 +124,10 @@ def parse_homes(text, source="BIN_HOMES"):
                 home["interval"].update(home["info"].get("interval", {}))
             elif key == "hard" and read_day(value):
                 home["hard"] = read_day(value)
+            elif dates and key in ("yellow", "green") and read_day(value):
+                home["starts"][key] = read_day(value)
+            elif dates and key == "green" and value.lower() == "none":
+                home["starts"][key] = None
             elif own and key == "red" and read_day(value):
                 home["red"] = read_day(value)
             elif key in INTERVAL and value.isdigit() and int(value) > 0:
@@ -120,16 +136,33 @@ def parse_homes(text, source="BIN_HOMES"):
                 raise SystemExit(f"{source} line {number}: option not understood")
         if own and not home["red"]:
             raise SystemExit(f"{source} line {number}: add an address, or use 'nickname | boroondara | red=2027-01-06'")
+        if home["info"] is COUNCILS["dandenong"]:
+            starts = home["starts"]
+            if not starts.get("yellow") or "green" not in starts:
+                raise SystemExit(f"{source} line {number}: Greater Dandenong homes look like "
+                                 "'nickname | dandenong | yellow=2027-01-05 | green=2027-01-12'")
+            if starts["green"] and starts["green"].weekday() != starts["yellow"].weekday():
+                raise SystemExit(f"{source} line {number}: the yellow and green dates should be the same day of the week")
         homes[name] = home
     return homes
 
 
-def all_homes(env):
-    """BIN_HOMES, then HOME_1 to HOME_10. A later one replaces the same nickname."""
+def all_homes(env, problems=None):
+    """BIN_HOMES, then HOME_1 to HOME_10. A later one replaces the same nickname.
+
+    With a problems list, a mistake in one secret is noted there and the other homes carry on.
+    """
     homes = {}
     for source in ["BIN_HOMES"] + [f"HOME_{n}" for n in range(1, 11)]:
-        homes.update(parse_homes(env.get(source) or "", source))
+        try:
+            homes.update(parse_homes(env.get(source) or "", source))
+        except SystemExit as error:
+            if problems is None:
+                raise
+            problems.append(str(error))
     if not homes:
+        if problems:
+            raise SystemExit(problems[0])
         raise SystemExit("No homes yet. Add a secret called HOME_1. See README, step 3.")
     return homes
 
@@ -462,8 +495,24 @@ def build_schedule(next_dates, interval, today):
     return [{"date": d.isoformat(), "bins": sorted(days[d], key=ORDER.index)} for d in sorted(days)]
 
 
+def dates_schedule(starts, interval, today):
+    """Repeat the dates given for yellow and green. Red goes out weekly on the same day."""
+    days = {}
+    for colour, start in {"red": starts["yellow"], **starts}.items():
+        if start is None:
+            continue
+        step = interval[colour]
+        date = start + dt.timedelta(-((start - today).days // step) * step)
+        while date <= today + dt.timedelta(weeks=WEEKS_AHEAD):
+            days.setdefault(date, set()).add(colour)
+            date += dt.timedelta(step)
+    return [{"date": d.isoformat(), "bins": sorted(days[d], key=ORDER.index)} for d in sorted(days)]
+
+
 def look_up(home, today):
     """Return (collections, hard rubbish date or None)."""
+    if home["starts"]:
+        return dates_schedule(home["starts"], home["interval"], today), None
     if home["red"]:
         return boroondara_schedule(home["red"], home["interval"], today), None
     if home["info"] is COUNCILS["boroondara"]:
@@ -493,10 +542,13 @@ def build_site(names):
 
 
 def main():
-    homes = all_homes(os.environ)
+    problems = []
+    homes = all_homes(os.environ, problems)
     today = dt.datetime.now(ZoneInfo("Australia/Melbourne")).date()
     DATA.mkdir(exist_ok=True)
-    failed = False
+    failed = bool(problems)
+    for problem in problems:
+        print(f"FAILED {problem}")
     for number, (name, home) in enumerate(homes.items(), 1):
         print(f"Home {number} of {len(homes)}")
         try:
@@ -515,7 +567,7 @@ def main():
         payload = {
             "checked": today.isoformat(),
             "council": home["council"] + info.get("bins", ""),
-            "worked_out": bool(home["red"]),
+            "worked_out": bool(home["red"] or home["starts"]),
             "hard": {"date": hard.isoformat() if hard else None, "note": info.get("note", ""),
                      "link": home["council"] + info.get("hard", "")},
             "collections": collections,
@@ -523,9 +575,9 @@ def main():
         (DATA / f"{name}.json").write_text(json.dumps(payload, indent=1) + "\n")
         print(f"  OK: {len(collections)} collection days saved")
     for old in DATA.glob("*.json"):
-        if old.stem not in homes:
+        if old.stem not in homes and not problems:
             old.unlink()
-    build_site(homes)
+    build_site(sorted({*homes, *(f.stem for f in DATA.glob("*.json"))}))
     if os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             output.write(f"failed={'true' if failed else 'false'}\n")
